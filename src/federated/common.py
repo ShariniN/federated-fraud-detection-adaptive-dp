@@ -77,8 +77,12 @@ class EvalData:
         self.processed_dir = processed_dir
         self.parts = parts if parts is not None else load_partitions(processed_dir, n_clients, mmap=True)
         self.X_val, self.y_val = pooled(self.parts, 'validation')
-        self.X_ho, self.y_ho = holdout if holdout is not None else load_holdout(processed_dir)
-        self.input_dim = int(self.X_ho.shape[1])
+        if holdout is False:                    # hold-out-free runs: the chronological hold-out is never loaded
+            self.X_ho, self.y_ho = None, None
+            self.input_dim = int(self.X_val.shape[1])
+        else:
+            self.X_ho, self.y_ho = holdout if holdout is not None else load_holdout(processed_dir)
+            self.input_dim = int(self.X_ho.shape[1])
         self.meta = load_meta(processed_dir)
 
 
@@ -229,5 +233,39 @@ def finalize_run(run_dir, cfg, seed, history, per_client_privacy, global_arrays,
         summary.update(extra)
     save_json(summary, os.path.join(run_dir, 'summary.json'))
     log(f"[{cfg['name']} seed {seed}] done ({engine}): hold-out AUC-PR={final['auc_pr']:.4f} "
+        f"eps_max={summary['epsilon_max']:.3f}" + (f" in {summary['seconds'] / 60:.1f} min" if t_start else ''))
+    return summary
+
+
+def finalize_run_validation_only(run_dir, cfg, seed, history, per_client_privacy, global_arrays, ev, ema=None,
+                                 engine='flower', extra=None, t_start=None, log=print, federated_eval=False):
+    """Write privacy.json, global_model.npz and summary.json from the pooled validation folds only.
+
+    Used by hold-out-free runs: no bank's test fold and no file of the chronological hold-out is read."""
+    assert ev.X_ho is None, 'validation-only finalisation must run without a loaded hold-out'
+    os.makedirs(run_dir, exist_ok=True)
+    save_json(privacy_ledger(cfg, per_client_privacy, history, federated_eval=federated_eval),
+              os.path.join(run_dir, 'privacy.json'))
+    np.savez(os.path.join(run_dir, 'global_model.npz'), *global_arrays)
+    ema_val = {}
+    if ema is not None and ema.state:
+        for b in ema.betas:
+            arrs = ema.arrays(b, global_arrays)
+            ema_val[str(b)] = evaluate_model(build_model(cfg, ev.input_dim, arrs), ev.X_val, ev.y_val, tau=0.5)['auc_pr']
+            np.savez(os.path.join(run_dir, f'ema_{b}.npz'), *arrs)
+    summary = {'name': cfg['name'], 'seed': seed, 'engine': engine, 'model': cfg.get('model', 'fraud_mlp'),
+               'holdout_scored': False, 'epsilon_max': history[-1]['epsilon_max'],
+               'epsilon_uncertainty_total': history[-1].get('epsilon_uncertainty_total', 0.0),
+               'rounds': cfg['fl']['n_rounds'], 'final_validation_auc_pr': history[-1]['global']['auc_pr'],
+               'best_validation_auc_pr': max(h['global']['auc_pr'] for h in history),
+               'ema_validation_auc_pr': ema_val, 'seconds': (time.time() - t_start) if t_start else None,
+               'run_dir': run_dir, 'data_dir': ev.processed_dir, 'input_dim': ev.input_dim,
+               'federated_eval': bool(federated_eval), 'delta': cfg['dp']['delta'],
+               'max_grad_norm': cfg['dp']['max_grad_norm'], 'initial_sha256': history[0].get('initial_sha256'),
+               'final_sha256': arrays_sha256(global_arrays), 'protocol': cfg.get('protocol')}
+    if extra:
+        summary.update(extra)
+    save_json(summary, os.path.join(run_dir, 'summary.json'))
+    log(f"[{cfg['name']} seed {seed}] done ({engine}): validation AUC-PR={summary['final_validation_auc_pr']:.4f} "
         f"eps_max={summary['epsilon_max']:.3f}" + (f" in {summary['seconds'] / 60:.1f} min" if t_start else ''))
     return summary

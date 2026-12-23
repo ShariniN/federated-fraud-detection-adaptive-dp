@@ -219,6 +219,30 @@ different neighbouring relations. They are not combined into one number. Each ru
 | Validation transactions, if Flower federated evaluation is on | un-noised AP and ROC-AUC every round | **none**; disabled in the final comparison |
 | Calibration and test transactions | nothing | not released |
 
+### Secure aggregation (optional)
+
+With `run_flower(..., secure_agg=True)` each bank sends its update only in masked form. The masks
+come from X25519 key agreement, HKDF-SHA256 round keys and the ChaCha20 cipher, and they cancel when
+the server adds all five uploads. The server therefore learns the size-weighted average and not
+any single bank's update. Training-time ε is unchanged, because each bank still adds its own DP
+noise before masking.
+
+The verification run passed 65 of 65 checks (`results/final/protocol_secure_aggregation/`):
+
+- the decoded aggregate was within 2 × 10⁻⁶ of the exact average in every round;
+- σ, sampling rate, steps and ε were identical with and without it;
+- uploads stayed the same size;
+- key setup took about 13 seconds per run.
+
+Its assumptions:
+
+- an honest-but-curious server, with keys relayed without authentication;
+- every bank answers every round;
+- one bank's update stays hidden against the server colluding with up to three of the other four
+  banks;
+- accounting metadata is still sent in clear;
+- size-weighted averaging only.
+
 Outside every guarantee:
 - **Preprocessing:** imputer medians, frequency maps, Yeo-Johnson λs and scaler moments were
   fitted centrally on all banks' pooled training rows before the federation.

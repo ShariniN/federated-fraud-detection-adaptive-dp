@@ -51,8 +51,9 @@ from ..dp.accountant import opacus_sample_rate
 from ..evaluation.metrics import evaluate_model
 from .client import BankClient
 from .server import aggregate
+from . import secure_aggregation as sa
 from .common import (merge_cfg, client_cfg, EvalData, EMATracker, build_model, validation_metrics,
-                     finalize_run, arrays_sha256)
+                     finalize_run, finalize_run_validation_only, arrays_sha256)
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 
@@ -113,7 +114,42 @@ def client_train(msg: Message, context: Context) -> Message:
         context.state['dp'] = ConfigRecord(client.dp_state())
     reply = _numeric(metrics)
     reply.update({'num-examples': int(n), 'partition-id': pid, 'q': float(opacus_sample_rate(n, ccfg['batch_size']))})
+    c = dict(msg.content['config'])
+    if int(c.get('secagg.on', 0)):
+        arrays, clipped = _secure_upload(c, context, pid, n, arrays, rt)
+        reply['secagg-clipped'] = int(clipped)
     return Message(content=RecordDict({'arrays': ArrayRecord(arrays), 'metrics': MetricRecord(reply)}),
+                   reply_to=msg)
+
+
+def _secure_upload(c, context, pid, n, arrays, rt):
+    """Scale by n/N, encode, and add this bank's pairwise masks. Returns ([masked uint32 vector], clipped count).
+    With audit on, the unmasked scaled vector is written to the bank's own diagnostics folder (never sent)."""
+    if 'secagg' not in context.state:
+        raise RuntimeError(f'bank {pid}: secure aggregation was requested before key setup')
+    keys = {int(k.rsplit('.', 1)[1]): v for k, v in c.items() if k.startswith('secagg.pub.')}
+    vec, _ = sa.flatten(arrays)
+    scaled = vec * (float(n) / float(c['secagg.n_total']))
+    codes, clipped = sa.encode(scaled, clip=float(c['secagg.clip']), level_bits=int(c['secagg.level_bits']))
+    masked = sa.mask(codes, pid, keys, context.state['secagg']['private'], c['secagg.nonce'], rt['server_round'])
+    if int(c.get('secagg.audit', 0)) and rt['diag_dir']:
+        d = os.path.join(rt['diag_dir'], 'secagg_audit')
+        os.makedirs(d, exist_ok=True)
+        np.save(os.path.join(d, f"bank_{pid}_r{rt['server_round']:02d}.npy"), scaled)
+    return [masked], clipped
+
+
+def client_query(msg: Message, context: Context) -> Message:
+    """Secure-aggregation key setup: make an X25519 key pair, keep the private key in this node's state,
+    reply with the public key and the bank's training-row count (already public accounting metadata)."""
+    c = dict(msg.content['config'])
+    if c.get('action') != 'secagg-setup':
+        raise ValueError(f"unknown query action {c.get('action')!r}")
+    pid = int(context.node_config['partition-id'])
+    private, public = sa.new_keypair()
+    context.state['secagg'] = ConfigRecord({'private': private})
+    n = int(len(_bank(c['data_dir'], pid)['train'][1]))
+    return Message(content=RecordDict({'config': ConfigRecord({'partition-id': pid, 'public-key': public, 'n-train': n})}),
                    reply_to=msg)
 
 
@@ -137,6 +173,7 @@ def client_evaluate(msg: Message, context: Context) -> Message:
 client_app = ClientApp()
 client_app.train()(client_train)
 client_app.evaluate()(client_evaluate)
+client_app.query()(client_query)
 
 
 # --------------------------------------------------------------------------- server side
@@ -171,12 +208,31 @@ class FraudStrategy(FedAvg):
                            'trim_ratio': fl['trim_ratio']}
         self.ema = EMATracker()
         self.round_train, self.round_fed_eval, self.t_round = {}, [], time.time()
+        self.secagg, self.shapes = None, None
+
+    def enable_secure_aggregation(self, public_keys, n_train, audit_dir=None):
+        """Switch to secure aggregation: the server will receive only masked uploads."""
+        if self.rule != 'size' or self.eps_u > 0:
+            raise ValueError('secure aggregation supports size-weighted averaging only (no uncertainty weighting, '
+                             'median or trimmed mean: those need each bank\'s update or statistic)')
+        if self.cfg['attack'].get('type'):
+            raise ValueError('secure aggregation is not combined with the malicious-bank studies')
+        if sorted(public_keys) != list(range(self.n)):
+            raise RuntimeError(f'key setup reached banks {sorted(public_keys)}, expected {self.n}')
+        nonce = os.urandom(32)
+        self.secagg = {'n_train': dict(n_train), 'n_total': int(sum(n_train.values())), 'audit_dir': audit_dir}
+        self.payload.update({'secagg.on': 1, 'secagg.nonce': nonce, 'secagg.n_total': self.secagg['n_total'],
+                             'secagg.clip': float(sa.CLIP), 'secagg.level_bits': int(sa.LEVEL_BITS),
+                             'secagg.audit': int(audit_dir is not None)})
+        for pid, pub in public_keys.items():
+            self.payload[f'secagg.pub.{pid}'] = pub
 
     def summary(self):
         logging.getLogger('flwr').debug('FraudStrategy rule=%s eps_u=%s', self.rule, self.eps_u)
 
     def configure_train(self, server_round, arrays, config, grid):
         self.t_round = time.time()
+        self.shapes = [a.shape for a in arrays.to_numpy_ndarrays()]
         return super().configure_train(server_round, arrays, ConfigRecord(dict(self.payload)), grid)
 
     def configure_evaluate(self, server_round, arrays, config, grid):
@@ -188,11 +244,27 @@ class FraudStrategy(FedAvg):
             reasons = '; '.join(str(m.error.reason) for m in failed)
             raise RuntimeError(f'round {server_round}: {len(valid)}/{self.n} banks replied ({reasons})')
         contents = sorted((m.content for m in valid), key=lambda c: int(c['metrics']['partition-id']))
-        arrays = [c['arrays'].to_numpy_ndarrays() for c in contents]
         mets = [dict(c['metrics']) for c in contents]
         n_list = [int(m['num-examples']) for m in mets]
-        u_list = [float(m['uncertainty']) for m in mets] if self.eps_u > 0 else None
-        new, weights = aggregate(self.rule, arrays, n_list, u_list, **self.agg_kwargs)
+        secure_info = None
+        if self.secagg:
+            # The server holds only masked uploads; the pairwise masks cancel in the sum.
+            if n_list != [self.secagg['n_train'][int(m['partition-id'])] for m in mets]:
+                raise RuntimeError(f'round {server_round}: training-row counts differ from those given at key setup')
+            masked = [c['arrays'].to_numpy_ndarrays()[0] for c in contents]
+            new = sa.secure_weighted_average(masked, self.shapes)
+            weights = [n / self.secagg['n_total'] for n in n_list]
+            secure_info = {'bytes_per_upload': int(masked[0].nbytes), 'dtype': str(masked[0].dtype),
+                           'clipped_values': int(sum(int(m.get('secagg-clipped', 0)) for m in mets)),
+                           'error_bound': float(sa.error_bound(len(masked)))}
+            if self.secagg['audit_dir']:
+                os.makedirs(self.secagg['audit_dir'], exist_ok=True)
+                flat, _ = sa.flatten(new)
+                np.save(os.path.join(self.secagg['audit_dir'], f'server_r{server_round:02d}.npy'), flat)
+        else:
+            arrays = [c['arrays'].to_numpy_ndarrays() for c in contents]
+            u_list = [float(m['uncertainty']) for m in mets] if self.eps_u > 0 else None
+            new, weights = aggregate(self.rule, arrays, n_list, u_list, **self.agg_kwargs)
         self.ema.update(new)
         clients = []
         for m in mets:
@@ -203,7 +275,8 @@ class FraudStrategy(FedAvg):
         eps = [float(m.get('epsilon', 0.0)) for m in mets]
         self.round_train = {'clients': clients, 'n_list': n_list,
                             'weights': None if weights is None else [float(w) for w in weights],
-                            'epsilon_max': float(max(eps)), 'epsilon_mean': float(np.mean(eps))}
+                            'epsilon_max': float(max(eps)), 'epsilon_mean': float(np.mean(eps)),
+                            'secure_aggregation': secure_info}
         return ArrayRecord(new), MetricRecord({'epsilon-max': float(max(eps))})
 
     def aggregate_evaluate(self, server_round, replies):
@@ -217,13 +290,42 @@ class FraudStrategy(FedAvg):
         return MetricRecord({'auc-pr': float(np.dot(w, [r['auc-pr'] for r in rows]) / w.sum())})
 
 
-def run_server(grid: Grid, cfg, seed, run_dir, threads=1, log=print, federated_eval=True):
-    """ServerApp body: drive the strategy, record history, write the final artefacts."""
+def secure_key_setup(grid: Grid, strategy, n, data_dir, timeout=600):
+    """One query round: every bank makes a key pair and returns its public key; the server keeps the relay."""
+    t0 = time.time()
+    node_ids = list(grid.get_node_ids())
+    while len(node_ids) < n and time.time() - t0 < timeout:
+        time.sleep(1)
+        node_ids = list(grid.get_node_ids())
+    msgs = [Message(content=RecordDict({'config': ConfigRecord({'action': 'secagg-setup', 'data_dir': data_dir})}),
+                    dst_node_id=nid, message_type='query') for nid in node_ids]
+    replies = list(grid.send_and_receive(msgs, timeout=timeout))
+    bad = [r for r in replies if r.has_error()]
+    if bad or len(replies) != n:
+        raise RuntimeError(f'secure key setup: {len(replies)} replies, {len(bad)} errors '
+                           f'({"; ".join(str(r.error.reason) for r in bad)})')
+    pubs, ns = {}, {}
+    for r in replies:
+        c = dict(r.content['config'])
+        pubs[int(c['partition-id'])] = c['public-key']
+        ns[int(c['partition-id'])] = int(c['n-train'])
+    return pubs, ns, time.time() - t0
+
+
+def run_server(grid: Grid, cfg, seed, run_dir, threads=1, log=print, federated_eval=True,
+               secure_agg=False, audit=False, score_holdout=True):
+    """ServerApp body: drive the strategy, record history, write the final artefacts.
+
+    secure_agg: aggregate with pairwise-masked uploads (src/federated/secure_aggregation.py).
+    audit: with secure_agg, banks keep their unmasked scaled update in their own diagnostics folder and the
+           server stores its decoded aggregate, so the two can be compared offline.
+    score_holdout=False: never load or score the chronological hold-out, and score no bank's test fold;
+           the run is finalised from the pooled validation folds only."""
     cfg = merge_cfg(cfg)
     fl = cfg['fl']
     os.makedirs(run_dir, exist_ok=True)
     set_seed(seed)
-    ev = EvalData(cfg['data']['processed_dir'], fl['n_clients'])
+    ev = EvalData(cfg['data']['processed_dir'], fl['n_clients'], holdout=None if score_holdout else False)
     initial = state_to_numpy(build_model(cfg, ev.input_dim))      # seeded initialisation
     strategy = FraudStrategy(cfg, seed, threads=threads, federated_eval=federated_eval,
                              diag_dir=os.path.join(run_dir, 'bank_diagnostics'))
@@ -231,6 +333,13 @@ def run_server(grid: Grid, cfg, seed, run_dir, threads=1, log=print, federated_e
     engine_info = {'engine': 'flower', 'flower_version': flwr.__version__,
                    'api': 'Message API (ServerApp/ClientApp, flwr.serverapp.strategy.FedAvg subclass)'}
     t_start = time.time()
+    if secure_agg:
+        pubs, ns, setup_s = secure_key_setup(grid, strategy, int(fl['n_clients']), strategy.payload['data_dir'])
+        strategy.enable_secure_aggregation(pubs, ns, os.path.join(run_dir, 'secagg_audit') if audit else None)
+        engine_info['secure_aggregation'] = {'enabled': True, 'key_setup_seconds': setup_s, 'clip': sa.CLIP,
+                                             'level_bits': sa.LEVEL_BITS, 'modulus_bits': sa.MOD_BITS,
+                                             'audit': bool(audit)}
+        log(f"[{cfg['name']} seed {seed}] secure aggregation: keys exchanged with {len(pubs)} banks in {setup_s:.1f}s")
     log(f"[{cfg['name']} seed {seed}] Flower {flwr.__version__}: {fl['n_clients']} SuperNodes, {fl['n_rounds']} rounds, "
         f"rule={fl['weighting']} lambda={cfg['dp']['lambda_adapt']} model={cfg.get('model', 'fraud_mlp')} "
         f"dim={ev.input_dim} data={cfg['data']['processed_dir']}")
@@ -251,7 +360,7 @@ def run_server(grid: Grid, cfg, seed, run_dir, threads=1, log=print, federated_e
                'epsilon_max': tr['epsilon_max'], 'epsilon_mean': tr['epsilon_mean'],
                'epsilon_uncertainty_total': server_round * strategy.eps_u,
                'federated_eval': strategy.round_fed_eval, 'ema_validation_auc_pr': ema_ap,
-               'seconds': time.time() - strategy.t_round}
+               'seconds': time.time() - strategy.t_round, 'secure_aggregation': tr.get('secure_aggregation')}
         history.append(rec)
         save_json({'config': cfg, 'seed': seed, **engine_info, 'history': history},
                   os.path.join(run_dir, 'history.json'))
@@ -268,17 +377,19 @@ def run_server(grid: Grid, cfg, seed, run_dir, threads=1, log=print, federated_e
                    'q': c.get('q'), 'sigma': c.get('sigma'), 'steps': c.get('steps'),
                    'epsilon': c.get('epsilon') if cfg['dp']['private'] else float('inf'),
                    'delta': cfg['dp']['delta']} for c in last]
-    return finalize_run(run_dir, cfg, seed, history, per_client, final_arrays, ev, ema=strategy.ema,
-                        engine='flower', extra=engine_info, t_start=t_start, log=log,
-                        federated_eval=federated_eval)
+    finish = finalize_run if score_holdout else finalize_run_validation_only
+    return finish(run_dir, cfg, seed, history, per_client, final_arrays, ev, ema=strategy.ema,
+                  engine='flower', extra=engine_info, t_start=t_start, log=log, federated_eval=federated_eval)
 
 
-def make_server_app(cfg, seed, run_dir, threads=1, log=print, federated_eval=True):
+def make_server_app(cfg, seed, run_dir, threads=1, log=print, federated_eval=True, secure_agg=False, audit=False,
+                    score_holdout=True):
     app = ServerApp()
 
     @app.main()
     def main(grid: Grid, context: Context) -> None:
-        run_server(grid, cfg, seed, run_dir, threads=threads, log=log, federated_eval=federated_eval)
+        run_server(grid, cfg, seed, run_dir, threads=threads, log=log, federated_eval=federated_eval,
+                   secure_agg=secure_agg, audit=audit, score_holdout=score_holdout)
 
     return app
 
@@ -289,7 +400,8 @@ def backend_config(actors=3):
                           'logging_level': logging.ERROR, 'object_store_memory': 200 * 1024 * 1024}}
 
 
-def run_flower(cfg, seed, out_dir, actors=3, threads=1, log=print, federated_eval=True):
+def run_flower(cfg, seed, out_dir, actors=3, threads=1, log=print, federated_eval=True, secure_agg=False,
+               audit=False, score_holdout=True):
     """Run one arm/seed through Flower's simulation engine (Ray backend). Returns summary.json."""
     from flwr.simulation import run_simulation
     cfg = merge_cfg(cfg)
@@ -303,7 +415,8 @@ def run_flower(cfg, seed, out_dir, actors=3, threads=1, log=print, federated_eva
     os.environ.setdefault('RAY_ACCEL_ENV_VAR_OVERRIDE_ON_ZERO', '0')
     if PROJECT_ROOT not in sys.path:
         sys.path.insert(0, PROJECT_ROOT)
-    run_simulation(server_app=make_server_app(cfg, seed, run_dir, threads, log, federated_eval),
+    run_simulation(server_app=make_server_app(cfg, seed, run_dir, threads, log, federated_eval, secure_agg, audit,
+                                              score_holdout),
                    client_app=client_app, num_supernodes=int(cfg['fl']['n_clients']),
                    backend_config=backend_config(actors))
     if not os.path.exists(summary_path):
