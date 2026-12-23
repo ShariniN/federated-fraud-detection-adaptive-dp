@@ -37,6 +37,23 @@ except ImportError:
 N_CLIENTS = 5
 
 
+class TensorBatchDataset(TensorDataset):
+    """Gather rows using one tensor index operation per column."""
+
+    def __getitems__(self, indices):
+        index = torch.as_tensor(indices, dtype=torch.long)
+        return tuple(tensor.index_select(0, index) for tensor in self.tensors)
+
+
+def keep_tensor_batch(batch):
+    return batch
+
+
+def training_loader(features, labels, batch_size, generator=None):
+    return DataLoader(TensorBatchDataset(features, labels), batch_size=batch_size,
+                      shuffle=True, generator=generator, collate_fn=keep_tensor_batch)
+
+
 def load_real_data(processed_dir='data/processed_clean', n_clients=N_CLIENTS):
     """
     Load all real IEEE-CIS client partitions.
@@ -65,7 +82,7 @@ def load_real_data(processed_dir='data/processed_clean', n_clients=N_CLIENTS):
         Xtr, ytr = d['train']
         X_trains.append(Xtr.astype(np.float32))
         y_trains.append(ytr.astype(np.int64))
-        Xc, yc = d['calibration']
+        Xc, yc = d.get('validation', d['calibration'])
         X_cals.append(Xc.astype(np.float32))
         y_cals.append(yc.astype(np.int64))
         n_loaded += 1
@@ -246,20 +263,14 @@ def train_model_dp(model, X_train, y_train, device='cpu',
     """Train a model under DP-SGD via Opacus, returning (model, epsilon)."""
     import warnings
     model = model.to(device)
-    X_t = torch.tensor(X_train, dtype=torch.float32)
-    y_t = torch.tensor(y_train, dtype=torch.long)
+    X_t = torch.as_tensor(X_train, dtype=torch.float32)
+    y_t = torch.as_tensor(y_train, dtype=torch.long)
 
-    n_fraud = int(y_train.sum())
-    n_benign = len(y_train) - n_fraud
-    if n_fraud > 0 and n_benign > 0:
-        weights = torch.tensor([1.0, n_benign / n_fraud], dtype=torch.float32).to(device)
-    else:
-        weights = None
-
-    criterion = nn.CrossEntropyLoss(weight=weights)
+    if not OPACUS_AVAILABLE:
+        raise RuntimeError("The DP comparison requires Opacus")
+    criterion = nn.CrossEntropyLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
-    dataset = TensorDataset(X_t, y_t)
-    dataloader = DataLoader(dataset, batch_size=batch_size, shuffle=True)
+    dataloader = training_loader(X_t, y_t, batch_size)
     epsilon = None
     pe = None
 
@@ -267,7 +278,10 @@ def train_model_dp(model, X_train, y_train, device='cpu',
         with warnings.catch_warnings():
             warnings.simplefilter('ignore')
             pe = PrivacyEngine()
-            model, optimizer, dataloader = pe.make_private(
+            # Ghost clipping avoids materializing one large gradient matrix per
+            # transaction in the residual network. The clipping bound stays fixed.
+            model, optimizer, criterion, dataloader = pe.make_private(
+                criterion=criterion, grad_sample_mode='ghost',
                 module=model, optimizer=optimizer, data_loader=dataloader,
                 noise_multiplier=noise_multiplier, max_grad_norm=max_grad_norm,
             )

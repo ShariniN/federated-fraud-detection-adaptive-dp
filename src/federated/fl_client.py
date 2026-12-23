@@ -38,10 +38,7 @@ class FraudFlowerClient(fl.client.NumPyClient):
         rnd = int(config.get('server_round', 1))
         self._restore_accountant(rnd)
         arrays, n, metrics = self.bank.fit([np.asarray(p) for p in parameters], rnd)
-        scalar = {k: (float(v) if isinstance(v, (int, float, np.floating, np.integer)) and v is not None else 0.0)
-                  for k, v in metrics.items() if k in ('epsilon', 'uncertainty', 'uncertainty_raw',
-                                                        'train_loss', 'mean_clip_scale', 'update_norm')}
-        scalar['client'] = int(self.bank.cid)
+        scalar = {key: metrics[key] for key in ('client', 'epsilon', 'uncertainty') if key in metrics}
         return arrays, int(n), scalar
 
     def evaluate(self, parameters, config):

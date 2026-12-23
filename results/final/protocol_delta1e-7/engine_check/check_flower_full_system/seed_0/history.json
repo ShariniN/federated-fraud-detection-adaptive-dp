@@ -1,0 +1,385 @@
+{
+  "config": {
+    "name": "check_flower_full_system",
+    "model": "fraud_mlp",
+    "fl": {
+      "n_clients": 5,
+      "n_rounds": 3,
+      "local_epochs": 1,
+      "batch_size": 1024,
+      "lr": 0.001,
+      "weighting": "uncertainty",
+      "mu": 0.0,
+      "u_floor": 0.05,
+      "clip_lo": 0.5,
+      "clip_hi": 2.0,
+      "trim_ratio": 0.2
+    },
+    "dp": {
+      "private": true,
+      "target_epsilon": 3.0,
+      "delta": 1e-07,
+      "max_grad_norm": 1.0,
+      "lambda_adapt": 0.5,
+      "min_scale": 0.1,
+      "eps_uncertainty": 0.05,
+      "sigma": null,
+      "uncertainty_stat": "marginal",
+      "dp_fraud_weight": 1.0
+    },
+    "data": {
+      "processed_dir": "data/final/full"
+    },
+    "attack": {
+      "malicious_clients": [],
+      "type": null,
+      "replacement_boost": 5.0
+    },
+    "protocol": {
+      "code_sha256": "488628dd02e9dfbde1913b1ede886f9d8418c7e783de4c12850043b45ab8c7a3",
+      "code_files": 55,
+      "folds_sha256": "cfc932094e5b6cf76907c6e225d74185fe03b35f2fcf60bee7f9553688cf8fc0",
+      "federated_eval": false,
+      "engine": "flower"
+    }
+  },
+  "seed": 0,
+  "engine": "flower",
+  "flower_version": "1.30.0",
+  "api": "Message API (ServerApp/ClientApp, flwr.serverapp.strategy.FedAvg subclass)",
+  "history": [
+    {
+      "round": 0,
+      "global": {
+        "auc_pr": 0.039143284234421885,
+        "auc_roc": 0.44907771181251493,
+        "tau": 0.5,
+        "f1": 0.0587603009673952,
+        "recall": 0.4444444444444444,
+        "precision": 0.03145981200844044,
+        "confusion": {
+          "tn": 26059,
+          "fp": 25245,
+          "fn": 1025,
+          "tp": 820
+        },
+        "prevalence": 0.034713729326986395
+      },
+      "epsilon_max": 0.0,
+      "epsilon_mean": 0.0,
+      "initial_sha256": "713caaa7ecc38f8ab1641d37418ac6b1924b612c0aaed67b781607a98fee0d50"
+    },
+    {
+      "round": 1,
+      "global": {
+        "auc_pr": 0.2606392556809549,
+        "auc_roc": 0.7823705141191439,
+        "tau": 0.5,
+        "f1": 0.034060670569451834,
+        "recall": 0.017344173441734417,
+        "precision": 0.9411764705882353,
+        "confusion": {
+          "tn": 51302,
+          "fp": 2,
+          "fn": 1813,
+          "tp": 32
+        },
+        "prevalence": 0.034713729326986395
+      },
+      "clients": [
+        {
+          "client": 0,
+          "round": 1,
+          "n_train": 11048,
+          "epsilon": 2.1413576314560565,
+          "sigma": 1.45263671875,
+          "steps": 11,
+          "uncertainty": 0.2062962519383936,
+          "seconds": 1.8794782161712646,
+          "partition_id": 0,
+          "q": 0.09090909090909091
+        },
+        {
+          "client": 1,
+          "round": 1,
+          "n_train": 43314,
+          "epsilon": 2.4385566655549793,
+          "sigma": 1.004638671875,
+          "steps": 43,
+          "uncertainty": 0.1462645789968654,
+          "seconds": 2.5324809551239014,
+          "partition_id": 1,
+          "q": 0.023255813953488372
+        },
+        {
+          "client": 2,
+          "round": 1,
+          "n_train": 29444,
+          "epsilon": 2.3481269287476216,
+          "sigma": 1.0986328125,
+          "steps": 29,
+          "uncertainty": 0.06109979985526349,
+          "seconds": 1.4628791809082031,
+          "partition_id": 2,
+          "q": 0.034482758620689655
+        },
+        {
+          "client": 3,
+          "round": 1,
+          "n_train": 10395,
+          "epsilon": 2.1413576314560565,
+          "sigma": 1.45263671875,
+          "steps": 11,
+          "uncertainty": 0.19739359207734913,
+          "seconds": 0.6175966262817383,
+          "partition_id": 3,
+          "q": 0.09090909090909091
+        },
+        {
+          "client": 4,
+          "round": 1,
+          "n_train": 277839,
+          "epsilon": 2.7137115416273803,
+          "sigma": 0.7574462890625,
+          "steps": 272,
+          "uncertainty": 0.021379430202845485,
+          "seconds": 26.587653160095215,
+          "partition_id": 4,
+          "q": 0.003676470588235294
+        }
+      ],
+      "weights": [
+        0.009658038068120206,
+        0.049446307756660896,
+        0.05937874781881616,
+        0.009414202800984295,
+        0.8721027035554184
+      ],
+      "size_weights": [
+        0.02969573164175895,
+        0.11642296527255133,
+        0.0791420277389528,
+        0.027940544027523922,
+        0.746798731319213
+      ],
+      "epsilon_max": 2.7137115416273803,
+      "epsilon_mean": 2.3566220797684188,
+      "epsilon_uncertainty_total": 0.05,
+      "federated_eval": [],
+      "ema_validation_auc_pr": {
+        "0.5": 0.2606392556809549,
+        "0.8": 0.2606392556809549,
+        "0.9": 0.2606392556809549
+      },
+      "seconds": 51.314199447631836
+    },
+    {
+      "round": 2,
+      "global": {
+        "auc_pr": 0.30986041012713855,
+        "auc_roc": 0.7939846314882922,
+        "tau": 0.5,
+        "f1": 0.05578947368421053,
+        "recall": 0.02872628726287263,
+        "precision": 0.9636363636363636,
+        "confusion": {
+          "tn": 51302,
+          "fp": 2,
+          "fn": 1792,
+          "tp": 53
+        },
+        "prevalence": 0.034713729326986395
+      },
+      "clients": [
+        {
+          "client": 0,
+          "round": 2,
+          "n_train": 11048,
+          "epsilon": 2.6121022464713253,
+          "sigma": 1.45263671875,
+          "steps": 22,
+          "uncertainty": 0.017769008555417673,
+          "seconds": 0.6007683277130127,
+          "partition_id": 0,
+          "q": 0.09090909090909091
+        },
+        {
+          "client": 1,
+          "round": 2,
+          "n_train": 43314,
+          "epsilon": 2.7420728032584827,
+          "sigma": 1.004638671875,
+          "steps": 86,
+          "uncertainty": 0.1299683305335104,
+          "seconds": 2.2230632305145264,
+          "partition_id": 1,
+          "q": 0.023255813953488372
+        },
+        {
+          "client": 2,
+          "round": 2,
+          "n_train": 29444,
+          "epsilon": 2.6974535758174643,
+          "sigma": 1.0986328125,
+          "steps": 58,
+          "uncertainty": 0.022131015390038717,
+          "seconds": 1.3789114952087402,
+          "partition_id": 2,
+          "q": 0.034482758620689655
+        },
+        {
+          "client": 3,
+          "round": 2,
+          "n_train": 10395,
+          "epsilon": 2.6121022464713253,
+          "sigma": 1.45263671875,
+          "steps": 22,
+          "uncertainty": 0.0,
+          "seconds": 0.5509376525878906,
+          "partition_id": 3,
+          "q": 0.09090909090909091
+        },
+        {
+          "client": 4,
+          "round": 2,
+          "n_train": 277839,
+          "epsilon": 2.8735499021847364,
+          "sigma": 0.7574462890625,
+          "steps": 544,
+          "uncertainty": 0.02092173374796906,
+          "seconds": 13.777636528015137,
+          "partition_id": 4,
+          "q": 0.003676470588235294
+        }
+      ],
+      "weights": [
+        0.033018627138705625,
+        0.04874596617087361,
+        0.082676339845415,
+        0.04210764645620213,
+        0.7934514203888037
+      ],
+      "size_weights": [
+        0.02969573164175895,
+        0.11642296527255133,
+        0.0791420277389528,
+        0.027940544027523922,
+        0.746798731319213
+      ],
+      "epsilon_max": 2.8735499021847364,
+      "epsilon_mean": 2.7074561548406666,
+      "epsilon_uncertainty_total": 0.1,
+      "federated_eval": [],
+      "ema_validation_auc_pr": {
+        "0.5": 0.28965809496130174,
+        "0.8": 0.27338421543353364,
+        "0.9": 0.26717555615691635
+      },
+      "seconds": 19.284835815429688
+    },
+    {
+      "round": 3,
+      "global": {
+        "auc_pr": 0.3311708898856845,
+        "auc_roc": 0.8034669003130075,
+        "tau": 0.5,
+        "f1": 0.13893053473263367,
+        "recall": 0.07533875338753387,
+        "precision": 0.8910256410256411,
+        "confusion": {
+          "tn": 51287,
+          "fp": 17,
+          "fn": 1706,
+          "tp": 139
+        },
+        "prevalence": 0.034713729326986395
+      },
+      "clients": [
+        {
+          "client": 0,
+          "round": 3,
+          "n_train": 11048,
+          "epsilon": 2.995764724680322,
+          "sigma": 1.45263671875,
+          "steps": 33,
+          "uncertainty": 0.03287939257367001,
+          "seconds": 0.6230700016021729,
+          "partition_id": 0,
+          "q": 0.09090909090909091
+        },
+        {
+          "client": 1,
+          "round": 3,
+          "n_train": 43314,
+          "epsilon": 2.996971204286073,
+          "sigma": 1.004638671875,
+          "steps": 129,
+          "uncertainty": 0.12758809168701213,
+          "seconds": 1.9700706005096436,
+          "partition_id": 1,
+          "q": 0.023255813953488372
+        },
+        {
+          "client": 2,
+          "round": 3,
+          "n_train": 29444,
+          "epsilon": 2.9919124456320936,
+          "sigma": 1.0986328125,
+          "steps": 87,
+          "uncertainty": 0.011365307436519348,
+          "seconds": 1.2315268516540527,
+          "partition_id": 2,
+          "q": 0.034482758620689655
+        },
+        {
+          "client": 3,
+          "round": 3,
+          "n_train": 10395,
+          "epsilon": 2.995764724680322,
+          "sigma": 1.45263671875,
+          "steps": 33,
+          "uncertainty": 0.0,
+          "seconds": 0.5389025211334229,
+          "partition_id": 3,
+          "q": 0.09090909090909091
+        },
+        {
+          "client": 4,
+          "round": 3,
+          "n_train": 277839,
+          "epsilon": 2.9969267258860035,
+          "sigma": 0.7574462890625,
+          "steps": 816,
+          "uncertainty": 0.019823781586295542,
+          "seconds": 12.914582014083862,
+          "partition_id": 4,
+          "q": 0.003676470588235294
+        }
+      ],
+      "weights": [
+        0.026427524440254178,
+        0.04835415839211738,
+        0.09512469378058151,
+        0.041216761606825324,
+        0.7888768617802215
+      ],
+      "size_weights": [
+        0.02969573164175895,
+        0.11642296527255133,
+        0.0791420277389528,
+        0.027940544027523922,
+        0.746798731319213
+      ],
+      "epsilon_max": 2.996971204286073,
+      "epsilon_mean": 2.995467965032963,
+      "epsilon_uncertainty_total": 0.15000000000000002,
+      "federated_eval": [],
+      "ema_validation_auc_pr": {
+        "0.5": 0.3143956834422002,
+        "0.8": 0.2887481700580428,
+        "0.9": 0.27601084006603144
+      },
+      "seconds": 17.859979391098022
+    }
+  ]
+}

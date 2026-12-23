@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Ablation grid, privacy-budget sweep and heterogeneity sweep.
 
+LEGACY (revision stage, in-process engine). The final results come from experiments/run_all.py (Flower). To re-run this script against the archived revision results, set FYP_RESULTS_ROOT=results/revised.
+
   --group ablation   A baseline_dp_fedavg / B component1_only / C component2_only / D full_system
                      (+ fedavg_nonprivate and fedprox_dp references), all at epsilon = 3, alpha = 0.5
   --group epsilon    baseline vs full system at epsilon in {1, 3, 8} (+ non-private reference)
@@ -53,7 +55,7 @@ def summarise(names, results_dir, log, tag):
         hists = collect_histories(results_dir, n)
         curves[LABELS.get(n, n)] = [[(h['round'], h['global']['auc_pr']) for h in H['history']] for H in hists]
     if rows:
-        table = write_markdown_table(rows, ['system', 'seeds', 'AUC-PR', 'sd', 'AUC-ROC', 'F1', 'recall', 'eps_max'],
+        table = write_markdown_table(rows, ['system', 'seeds', 'AUC-PR', 'sample sd (2+ seeds)', 'AUC-ROC', 'F1', 'recall', 'eps_max'],
                                      os.path.join(results_dir, f'table_{tag}.md'))
         log('\n' + table)
         plot_bars([r[0] for r in rows], [r[2] for r in rows], [r[3] or 0 for r in rows],
@@ -82,6 +84,7 @@ def weights_diagnostic(results_dir, name, log):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--group', choices=['ablation', 'epsilon', 'alpha', 'all'], default='ablation')
+    ap.add_argument('--arms', nargs='+', choices=ABLATION, default=ABLATION)
     ap.add_argument('--seeds', type=int, nargs='+', default=[0])
     ap.add_argument('--rounds', type=int, default=None)
     ap.add_argument('--epsilons', type=float, nargs='+', default=[1.0, 3.0, 8.0])
@@ -94,9 +97,9 @@ def main():
 
     if args.group in ('ablation', 'all'):
         if not args.summarise_only:
-            for n in ABLATION:
+            for n in args.arms:
                 run_config(cfg_for(n, args.rounds), args.seeds, args.results, parts=parts, holdout=holdout, log=log)
-        summarise(ABLATION, args.results, log, 'ablation')
+        summarise(args.arms, args.results, log, 'ablation')
         for n in ('component2_only', 'full_system'):
             weights_diagnostic(args.results, n, log)
 

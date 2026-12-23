@@ -1,0 +1,99 @@
+{
+  "ledger_version": 2,
+  "training_transactions": {
+    "guarantee": "(epsilon, delta)-DP",
+    "epsilon_max_over_banks": 2.996971204286073,
+    "delta": 1e-07,
+    "mechanism": "DP-SGD: per-sample clipping (bound <= C), Gaussian noise sigma_k * C, Poisson sampling, Opacus RDP accountant per bank over all rounds",
+    "adjacency": "add or remove one transformed training transaction"
+  },
+  "validation_transactions": {
+    "guarantee": "pure epsilon-DP",
+    "epsilon_total": 0.15000000000000002,
+    "delta": 0.0,
+    "mechanism": "Laplace mean of LAC scores, scale 1/(m * eps_u) per round, basic composition over rounds",
+    "adjacency": "replace one validation transaction; m = validation rows, treated as public"
+  },
+  "federated_monitoring": "disabled",
+  "unit": "one transaction in the stated role; not a customer-level guarantee (a customer may have many transactions, possibly at several banks)",
+  "conditional_on": [
+    "preprocessing (imputer medians, frequency maps, Yeo-Johnson, scaler, optional PCA) fitted centrally on the pooled training rows of all banks",
+    "the fixed bank assignment and fold roles",
+    "public shard sizes and validation-fold sizes"
+  ],
+  "offline_evaluator_reads": [
+    "every bank's validation fold (per-round monitoring, thresholds)",
+    "every bank's test fold (local_eval.json)",
+    "the chronological hold-out (holdout.json, summary.json)"
+  ],
+  "unaccounted": [
+    "central preprocessing fit",
+    "offline evaluator outputs (metrics, thresholds, checkpoints)",
+    "conformal quantiles (calibration folds)"
+  ],
+  "dp_sgd_epsilon_max": 2.996971204286073,
+  "dp_sgd_delta": 1e-07,
+  "uncertainty_release_epsilon_total": 0.15000000000000002,
+  "per_client": [
+    {
+      "client": 0,
+      "n_train": 11048,
+      "batch": 1024,
+      "q": 0.09090909090909091,
+      "sigma": 1.45263671875,
+      "steps": 33,
+      "epsilon": 2.995764724680322,
+      "delta": 1e-07,
+      "validation_rows": 1637,
+      "uncertainty_rows": 1637
+    },
+    {
+      "client": 1,
+      "n_train": 43314,
+      "batch": 1024,
+      "q": 0.023255813953488372,
+      "sigma": 1.004638671875,
+      "steps": 129,
+      "epsilon": 2.996971204286073,
+      "delta": 1e-07,
+      "validation_rows": 6074,
+      "uncertainty_rows": 6074
+    },
+    {
+      "client": 2,
+      "n_train": 29444,
+      "batch": 1024,
+      "q": 0.034482758620689655,
+      "sigma": 1.0986328125,
+      "steps": 87,
+      "epsilon": 2.9919124456320936,
+      "delta": 1e-07,
+      "validation_rows": 4226,
+      "uncertainty_rows": 4226
+    },
+    {
+      "client": 3,
+      "n_train": 10395,
+      "batch": 1024,
+      "q": 0.09090909090909091,
+      "sigma": 1.45263671875,
+      "steps": 33,
+      "epsilon": 2.995764724680322,
+      "delta": 1e-07,
+      "validation_rows": 1504,
+      "uncertainty_rows": 1504
+    },
+    {
+      "client": 4,
+      "n_train": 277839,
+      "batch": 1024,
+      "q": 0.003676470588235294,
+      "sigma": 0.7574462890625,
+      "steps": 816,
+      "epsilon": 2.9969267258860035,
+      "delta": 1e-07,
+      "validation_rows": 39708,
+      "uncertainty_rows": 39708
+    }
+  ]
+}

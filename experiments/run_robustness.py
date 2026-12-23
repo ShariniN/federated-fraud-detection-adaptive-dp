@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Robustness to a malicious participant: attack the framework, then harden it.
 
+LEGACY (revision stage, in-process engine). The final results come from experiments/run_all.py (Flower). To re-run this script against the archived revision results, set FYP_RESULTS_ROOT=results/revised.
+
 One bank (default: client 1, the one holding the largest fraud share) is
 malicious. Two behaviours:
   label_flip         trains on inverted labels

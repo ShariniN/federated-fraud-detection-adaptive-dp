@@ -30,35 +30,41 @@ def check(name, condition, detail=''):
 
 
 def main():
+    import argparse, json
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--data', default=None, help='processed directory (.npy layout or midpoint pickles)')
+    args = ap.parse_args()
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
+    from src.utils import load_partitions, load_holdout, is_npy_layout, load_meta
+    data_dir = args.data
+    if data_dir is None:
+        sel = os.path.join('results', 'final', 'selected.json')
+        data_dir = json.load(open(sel))['data_dir'] if os.path.exists(sel) else os.path.join('data', 'final', 'pca72')
     print('=' * 72)
-    print('  PIPELINE VALIDATION')
+    print(f'  PIPELINE VALIDATION  ({data_dir})')
     print('=' * 72)
-
-    holdout_path = os.path.join(PROCESSED, 'public_holdout.pkl')
-    if not os.path.exists(holdout_path):
-        print(f'ERROR: {holdout_path} not found. Run: python src/preprocessing/pipeline.py')
+    if not (is_npy_layout(data_dir) or os.path.exists(os.path.join(data_dir, 'public_holdout.pkl'))):
+        print(f'ERROR: no processed data in {data_dir}. Run: python src/preprocessing/pipeline.py --stage represent')
         return 1
-
-    with open(holdout_path, 'rb') as f:
-        pub = pickle.load(f)
-    X_pub, y_pub = pub['X'], pub['y']
-
-    clients = []
-    for c in range(N_CLIENTS):
-        p = os.path.join(PROCESSED, 'partitions', f'client_{c}.pkl')
-        if not os.path.exists(p):
-            print(f'ERROR: missing {p}')
-            return 1
-        with open(p, 'rb') as f:
-            clients.append(pickle.load(f))
+    clients = load_partitions(data_dir, N_CLIENTS)
+    X_pub, y_pub = load_holdout(data_dir)
+    meta = load_meta(data_dir)
+    prepca = os.path.join('data', 'final', '_prepca')
+    if is_npy_layout(data_dir):
+        pub = {'fit_rows': np.load(os.path.join(prepca, 'fit_rows.npy')), 'time_bounds': meta['time_bounds']}
+    else:
+        import pickle
+        with open(os.path.join(data_dir, 'public_holdout.pkl'), 'rb') as f:
+            pub = pickle.load(f)
+    expected_dim = int(meta.get('n_features', EXPECTED_DIM))
 
     print('\n-- Shape and dtype --')
-    check('hold-out feature dimension is 72', X_pub.shape[1] == EXPECTED_DIM,
+    check(f'hold-out feature dimension is {expected_dim}', X_pub.shape[1] == expected_dim,
           f'got {X_pub.shape[1]}')
     check('hold-out features are float32', X_pub.dtype == np.float32, str(X_pub.dtype))
     dims = {d['train'][0].shape[1] for d in clients}
     check('all clients share the hold-out feature schema',
-          dims == {EXPECTED_DIM}, f'client dims {sorted(dims)}')
+          dims == {expected_dim}, f'client dims {sorted(dims)}')
 
     print('\n-- Numerical health --')
     check('no NaN in hold-out features', not np.isnan(X_pub).any())
@@ -74,24 +80,33 @@ def main():
     have_idx = all('indices' in d for d in clients)
     check('partitions carry original row indices', have_idx)
     if have_idx:
+        all_rows = []
         for c, d in enumerate(clients):
-            tr = set(d['indices']['train'].tolist())
-            ca = set(d['indices']['calibration'].tolist())
-            te = set(d['indices']['test'].tolist())
-            overlap = (tr & ca) | (tr & te) | (ca & te)
-            check(f'client {c}: train/cal/test disjoint', not overlap,
-                  f'{len(overlap)} shared rows')
+            indices = d['indices']
+            rows = np.concatenate([indices[k] for k in ('train','validation','calibration','test')])
+            check(f'client {c}: all four folds disjoint', len(np.unique(rows)) == len(rows))
+            all_rows.append(rows)
+        rows = np.concatenate(all_rows)
+        check('every earlier row assigned exactly once', np.array_equal(np.sort(rows), np.arange(len(rows))))
+        fit_rows = np.sort(np.concatenate([d['indices']['train'] for d in clients]))
+        check('transform fit used exactly training rows', np.array_equal(fit_rows, pub['fit_rows']))
+        check('held-out period follows training period', pub['time_bounds'][0] <= pub['time_bounds'][1],
+              str(pub['time_bounds']))
 
-        print('\n-- Disjointness across clients --')
-        seen, collisions = set(), 0
-        for d in clients:
-            allidx = (set(d['indices']['train'].tolist())
-                      | set(d['indices']['calibration'].tolist())
-                      | set(d['indices']['test'].tolist()))
-            collisions += len(seen & allidx)
-            seen |= allidx
-        check('no row assigned to more than one client', collisions == 0,
-              f'{collisions} collisions')
+
+    if is_npy_layout(data_dir) and os.path.exists(os.path.join(prepca, 'y.npy')):
+        print('\n-- Chronology and cross-representation consistency --')
+        y_all = np.load(os.path.join(prepca, 'y.npy'))
+        n_fed = int(meta['n_fed'])
+        check('hold-out labels are the sorted tail of the raw data', np.array_equal(y_all[n_fed:], y_pub))
+        for other in ('pca72', 'pca128', 'full'):
+            od = os.path.join('data', 'final', other)
+            if os.path.abspath(od) == os.path.abspath(data_dir) or not is_npy_layout(od):
+                continue
+            oc = load_partitions(od, N_CLIENTS, mmap=True)
+            same = all(np.array_equal(a['indices'][f], b['indices'][f]) for a, b in zip(clients, oc)
+                       for f in ('train', 'validation', 'calibration', 'test'))
+            check(f'banks and folds identical to the {other} representation', same)
 
     print('\n-- Class balance discipline --')
     for c, d in enumerate(clients):

@@ -24,7 +24,7 @@ import numpy as np
 import torch
 from opacus.accountants import RDPAccountant
 
-from _common import Logger, save_json, write_markdown_table, RESULTS_ROOT
+from _common import Logger, save_json, load_json, write_markdown_table, RESULTS_ROOT, selected
 from src.utils import set_seed, load_partitions, load_holdout, pooled, torch_generator
 from src.models.mlp import FraudMLP
 from src.training import train_epochs
@@ -47,7 +47,12 @@ def main():
     ap.add_argument('--n-eval', type=int, default=20000, help='members and non-members each')
     ap.add_argument('--seed', type=int, default=0)
     ap.add_argument('--delta', type=float, default=1e-5)
+    ap.add_argument('--max-grad-norm', type=float, default=selected('max_grad_norm', 1.0))
+    ap.add_argument('--federated-arms', nargs='*', default=['baseline_dp_fedavg', 'component1_only', 'full_system',
+                                                            'full_system_benign', 'fedavg_nonprivate'])
+    ap.add_argument('--federated-seeds', type=int, nargs='*', default=[0, 1, 2])
     args = ap.parse_args()
+    torch.set_num_threads(2)
     os.makedirs(OUT, exist_ok=True)
     log = Logger(os.path.join(OUT, 'attacks.log'))
     set_seed(args.seed)
@@ -75,7 +80,7 @@ def main():
         if eps is not None:
             acc = RDPAccountant(); sigma = calibrate_sigma(eps, args.delta, len(y_in), args.batch, args.epochs)
         train_epochs(m, X_in, y_in, epochs=args.epochs, batch_size=args.batch, lr=1e-3, sigma=sigma,
-                     accountant=acc, generator=torch_generator(args.seed), device='cpu')
+                     max_grad_norm=args.max_grad_norm, accountant=acc, generator=torch_generator(args.seed), device='cpu')
         util = evaluate_model(m, X_ho, y_ho, X_cal, y_cal)
         models[name] = {'model': m, 'epsilon': float(acc.get_epsilon(args.delta)) if acc else float('inf'),
                         'sigma': sigma, 'auc_pr': util['auc_pr']}
@@ -115,6 +120,44 @@ def main():
     plot_bars([f"{n}\n(eps={r['epsilon']:.3g})" for n, r in results.items()], [r['lira']['auc'] for r in results.values()],
               [0] * len(results), os.path.join(OUT, 'mia_auc.png'), ylabel='LiRA attack AUC',
               title='Membership inference vs privacy budget (0.5 = no leakage)', baseline=0.5)
+
+    # ---------------------------------------------------------------- federated global models
+    # Members: rows of the banks' training folds (every federated model trained on all of them).
+    # Non-members: the banks' local test folds - same period, never trained on (exchangeable roles).
+    from src.federated.simulation import load_global_model
+    X_te, y_te = pooled(parts, 'test')
+    pick_in = rng.choice(len(y_pool), size=min(args.n_eval, len(y_pool)), replace=False)
+    pick_out = rng.choice(len(y_te), size=min(args.n_eval, len(y_te)), replace=False)
+    fed = {}
+    for arm in args.federated_arms:
+        for s in args.federated_seeds:
+            rd = os.path.join(RESULTS_ROOT, 'federated', arm, f'seed_{s}')
+            if not os.path.exists(os.path.join(rd, 'global_model.npz')):
+                continue
+            gm = load_global_model(rd, X_pool.shape[1])
+            Xi, yi, Xo, yo = X_pool[pick_in], y_pool[pick_in], X_te[pick_out], y_te[pick_out]
+            yeom = yeom_loss_attack(gm, Xi, yi, Xo, yo)
+            lr_all = lira.attack(gm, Xi, yi, Xo, yo, idx_in=pick_in, idx_out=None)
+            fi, fo = yi == 1, yo == 1
+            lr_f = lira.attack(gm, Xi[fi], yi[fi], Xo[fo], yo[fo], idx_in=pick_in[fi], idx_out=None)
+            summ = load_json(os.path.join(rd, 'summary.json'))
+            fed.setdefault(arm, []).append({'seed': s, 'epsilon': summ['epsilon_max'], 'auc_pr': summ['auc_pr'],
+                                            'yeom': {k: v for k, v in yeom.items() if k != 'roc'},
+                                            'lira': {k: v for k, v in lr_all.items() if k != 'roc'},
+                                            'lira_fraud_only': {k: v for k, v in lr_f.items() if k != 'roc'}})
+            log(f"federated {arm} seed {s}: Yeom AUC={yeom['auc']:.4f} LiRA AUC={lr_all['auc']:.4f} "
+                f"TPR@0.1%={lr_all['tpr_at_fpr_0.001']:.4f} fraud-only LiRA AUC={lr_f['auc']:.4f}")
+    if fed:
+        save_json(fed, os.path.join(OUT, 'mia_federated.json'))
+        rows = []
+        for arm, rs in fed.items():
+            rows.append([arm, len(rs), float(np.mean([r['epsilon'] for r in rs])),
+                         float(np.mean([r['yeom']['auc'] for r in rs])), float(np.mean([r['lira']['auc'] for r in rs])),
+                         float(np.mean([r['lira']['tpr_at_fpr_0.001'] for r in rs])),
+                         float(np.mean([r['lira_fraud_only']['auc'] for r in rs]))])
+        log(chr(10) + write_markdown_table(rows, ['federated arm', 'seeds', 'epsilon', 'Yeom AUC', 'LiRA AUC',
+                                               'LiRA TPR@0.1%FPR', 'LiRA AUC (fraud only)'],
+                                        os.path.join(OUT, 'table_mia_federated.md')))
 
     # ---------------------------------------------------------------- gradient inversion
     m = models['nonprivate']['model']

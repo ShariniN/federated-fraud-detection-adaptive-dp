@@ -84,9 +84,9 @@ class PrivacyBudgetTracker:
 def noisy_mean_bounded(values: np.ndarray, eps: float, rng: np.random.Generator,
                        lo=0.0, hi=1.0) -> float:
     """eps-DP (Laplace) release of the mean of values bounded in [lo, hi]."""
-    n = max(1, len(values))
-    mean = float(np.clip(values, lo, hi).mean()) if n > 0 else 0.5 * (lo + hi)
-    if eps is None or eps <= 0 or math.isinf(eps):
-        return mean
+    if not len(values) or eps is None or not np.isfinite(eps) or eps <= 0:
+        raise ValueError('A private mean requires records and a finite positive epsilon')
+    n = len(values)
+    mean = float(np.clip(values, lo, hi).mean())
     scale = (hi - lo) / (n * eps)
     return float(np.clip(mean + rng.laplace(0.0, scale), lo, hi))

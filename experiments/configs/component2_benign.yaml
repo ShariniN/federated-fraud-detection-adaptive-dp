@@ -1,0 +1,8 @@
+# C2 (corrective, declared before it was run): uniform noise + uncertainty-weighted aggregation where the
+# uncertainty statistic is the mean LAC score over the bank's LEGITIMATE validation transactions only.
+# The pre-specified C uses the marginal mean, which grows with fraud prevalence and so down-weights the
+# bank that holds the most fraud (bank 1: weight 0.116 -> 0.050 in the revised runs).
+name: component2_benign
+fl: {n_clients: 5, n_rounds: 20, local_epochs: 1, batch_size: 1024, lr: 0.001, weighting: uncertainty, u_floor: 0.05, mu: 0.0}
+dp: {private: true, target_epsilon: 3.0, delta: 1.0e-5, max_grad_norm: 1.0, lambda_adapt: 0.0, eps_uncertainty: 0.05, uncertainty_stat: benign}
+data: {processed_dir: data/final/pca72}

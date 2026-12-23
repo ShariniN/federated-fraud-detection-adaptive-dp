@@ -28,11 +28,14 @@ from .scores import lac_scores, raps_scores, score_all_labels
 
 def conformal_quantile(scores: np.ndarray, alpha: float) -> float:
     """Finite-sample-corrected (1 - alpha) quantile: the ceil((n+1)(1-alpha))-th order statistic."""
+    if not 0 < alpha < 1:
+        raise ValueError("alpha must be strictly between zero and one")
     n = len(scores)
     if n == 0:
         return float('inf')
     k = int(np.ceil((n + 1) * (1.0 - alpha)))
-    k = min(max(k, 1), n)
+    if k > n:
+        return float("inf")
     return float(np.sort(scores)[k - 1])
 
 
@@ -91,7 +94,7 @@ class ConformalCalibrator:
         size = sets.sum(axis=1)
         out = {
             'alpha': self.alpha, 'score': self.score, 'mondrian': self.mondrian,
-            'thresholds': {str(k): float(v) for k, v in self.q.items()},
+            'thresholds': {str(k): (float(v) if np.isfinite(v) else 'infinity') for k, v in self.q.items()},
             'n_cal': {str(k): v for k, v in self.n_cal.items()},
             'coverage_marginal': float(covered.mean()),
             'coverage_benign': float(covered[y == 0].mean()) if (y == 0).any() else None,

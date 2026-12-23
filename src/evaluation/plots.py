@@ -17,7 +17,7 @@ def _save(fig, path):
     print('  figure saved:', path)
 
 
-def plot_convergence(curves, path, title='Hold-out AUC-PR per round', ylabel='AUC-PR'):
+def plot_convergence(curves, path, title='Validation average precision per round', ylabel='AUC-PR'):
     """curves: {name: list of per-seed lists of (round, value)}. Draws mean and +/- sd band."""
     fig, ax = plt.subplots(figsize=(8, 5))
     for i, (name, seeds) in enumerate(curves.items()):

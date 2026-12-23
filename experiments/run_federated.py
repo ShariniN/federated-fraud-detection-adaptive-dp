@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Run one federated configuration for one or more seeds.
 
+LEGACY (revision stage, in-process engine). The final results come from experiments/run_all.py (Flower). To re-run this script against the archived revision results, set FYP_RESULTS_ROOT=results/revised.
+
     python experiments/run_federated.py --config experiments/configs/full_system.yaml --seeds 0 1 2
     python experiments/run_federated.py --config experiments/configs/baseline_dp_fedavg.yaml --rounds 5 --seeds 0
 

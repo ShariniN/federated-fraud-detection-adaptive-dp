@@ -1,0 +1,161 @@
+[18:06:09] float check (a): raw float64 -> float32 on all 590,540 rows
+[18:06:49]   399 float columns; columns where float32 merges distinct values: []; max relative error 5.88e-08; TransactionAmt max abs error 3.75e-04
+[18:06:49] float check (b): identical pipeline in float32 vs float64 on a 25% subsample
+[19:09:45] prep base: {'split': 'temporal', 'impute': 'median', 'flags': True, 'encode': 'frequency', 'scale': 'yj_std', 'pca': 72}
+[19:09:45]   steps 1-5 for temporal-median-flags-frequency-yj_std
+[19:09:45] loading raw CSVs...
+[19:13:21] float check (b): identical pipeline in float32 vs float64 on a 25% subsample
+[19:15:24] prep base: dim=72 train=334836 cal=47834 test=53149 test-fraud=0.0298 pca_var=0.8572867512702942 (339s)
+[19:15:24] prep scale_std: {'split': 'temporal', 'impute': 'median', 'flags': True, 'encode': 'frequency', 'scale': 'std', 'pca': 72}
+[19:15:24]   steps 1-5 for temporal-median-flags-frequency-std
+[19:17:52] prep scale_std: dim=72 train=334836 cal=47834 test=53149 test-fraud=0.0298 pca_var=0.8284925222396851 (148s)
+[19:17:52] prep pca_none: {'split': 'temporal', 'impute': 'median', 'flags': True, 'encode': 'frequency', 'scale': 'yj_std', 'pca': None}
+[19:17:59] prep pca_none: dim=480 train=334836 cal=47834 test=53149 test-fraud=0.0298 pca_var=None (7s)
+[19:17:59] prep combo_std_nopca: {'split': 'temporal', 'impute': 'median', 'flags': True, 'encode': 'frequency', 'scale': 'std', 'pca': None}
+[19:18:06] prep combo_std_nopca: dim=480 train=334836 cal=47834 test=53149 test-fraud=0.0298 pca_var=None (6s)
+[19:18:46] stream B: 15 jobs
+[19:22:45] prep split_random: {'split': 'random', 'impute': 'median', 'flags': True, 'encode': 'frequency', 'scale': 'yj_std', 'pca': 72}
+[19:22:45]   steps 1-5 for random-median-flags-frequency-yj_std
+[19:25:54]   max feature diff 5.96e+01, min component correlation 0.806675; AUC-PR f32 [0.2666, 0.2736, 0.2459] f64 [0.2723, 0.28, 0.2509]
+[19:25:58] prep split_random: dim=72 train=334836 cal=47834 test=53149 test-fraud=0.0347 pca_var=0.8608373403549194 (194s)
+[19:25:59] prep split_reverse: {'split': 'reverse', 'impute': 'median', 'flags': True, 'encode': 'frequency', 'scale': 'yj_std', 'pca': 72}
+[19:25:59]   steps 1-5 for reverse-median-flags-frequency-yj_std
+[19:29:42] stream A: 87 jobs
+[19:31:20] prep split_reverse: dim=72 train=334836 cal=47833 test=53149 test-fraud=0.0270 pca_var=0.8549160957336426 (321s)
+[19:31:20] prep impute_mean: {'split': 'temporal', 'impute': 'mean', 'flags': True, 'encode': 'frequency', 'scale': 'yj_std', 'pca': 72}
+[19:31:20]   steps 1-5 for temporal-mean-flags-frequency-yj_std
+[19:32:40] scale_std__mlp__none__dp__s0: AUC-PR 0.3189 AUC-ROC 0.8014 F1 0.3234 eps 0.759 params 2898 (177.8s)
+[19:33:02] base__resnet__none__dp__s0: AUC-PR 0.2848 AUC-ROC 0.7513 F1 0.3161 eps 0.759 params 141698 (854.7s)
+[19:33:33] prep impute_mean: dim=72 train=334836 cal=47834 test=53149 test-fraud=0.0298 pca_var=0.8733506202697754 (133s)
+[19:33:33] prep impute_noflags: {'split': 'temporal', 'impute': 'median', 'flags': False, 'encode': 'frequency', 'scale': 'yj_std', 'pca': 72}
+[19:33:33]   steps 1-5 for temporal-median-noflags-frequency-yj_std
+[19:35:36] scale_std__mlp__none__dp__s1: AUC-PR 0.3190 AUC-ROC 0.7927 F1 0.3234 eps 0.759 params 2898 (175.7s)
+[19:35:38] prep impute_noflags: dim=72 train=334836 cal=47834 test=53149 test-fraud=0.0298 pca_var=0.8559475541114807 (125s)
+[19:35:38] prep encode_target: {'split': 'temporal', 'impute': 'median', 'flags': True, 'encode': 'target', 'scale': 'yj_std', 'pca': 72}
+[19:35:38]   steps 1-5 for temporal-median-flags-target-yj_std
+[19:38:09] prep encode_target: dim=72 train=334836 cal=47834 test=53149 test-fraud=0.0298 pca_var=0.8493104577064514 (151s)
+[19:38:09] prep encode_label: {'split': 'temporal', 'impute': 'median', 'flags': True, 'encode': 'label', 'scale': 'yj_std', 'pca': 72}
+[19:38:09]   steps 1-5 for temporal-median-flags-label-yj_std
+[19:38:40] scale_std__mlp__none__dp__s2: AUC-PR 0.3218 AUC-ROC 0.7943 F1 0.3278 eps 0.759 params 2898 (184.3s)
+[20:04:48] prep encode_label: dim=72 train=334836 cal=47834 test=53149 test-fraud=0.0298 pca_var=0.8556718230247498 (1599s)
+[20:04:49] prep scale_minmax: {'split': 'temporal', 'impute': 'median', 'flags': True, 'encode': 'frequency', 'scale': 'minmax', 'pca': 72}
+[20:04:49]   steps 1-5 for temporal-median-flags-frequency-minmax
+[20:07:31] prep scale_minmax: dim=72 train=334836 cal=47834 test=53149 test-fraud=0.0298 pca_var=0.9857499003410339 (162s)
+[20:07:31] prep pca_32: {'split': 'temporal', 'impute': 'median', 'flags': True, 'encode': 'frequency', 'scale': 'yj_std', 'pca': 32}
+[20:07:59] prep pca_32: dim=32 train=334836 cal=47834 test=53149 test-fraud=0.0298 pca_var=0.7291879057884216 (27s)
+[20:07:59] prep pca_128: {'split': 'temporal', 'impute': 'median', 'flags': True, 'encode': 'frequency', 'scale': 'yj_std', 'pca': 128}
+[20:08:19] base__resnet__none__dp__s1: AUC-PR 0.2840 AUC-ROC 0.7570 F1 0.3371 eps 0.759 params 141698 (2117.0s)
+[20:08:47] prep pca_128: dim=128 train=334836 cal=47834 test=53149 test-fraud=0.0298 pca_var=0.9372442364692688 (48s)
+[20:08:48] prep combo_naive: {'split': 'temporal', 'impute': 'mean', 'flags': False, 'encode': 'label', 'scale': 'minmax', 'pca': None}
+[20:08:48]   steps 1-5 for temporal-mean-noflags-label-minmax
+[20:10:13] prep combo_naive: dim=431 train=334836 cal=47834 test=53149 test-fraud=0.0298 pca_var=None (86s)
+[20:10:33] pca_none__mlp__none__dp__s0: AUC-PR 0.3576 AUC-ROC 0.8214 F1 0.3516 eps 0.759 params 15954 (1910.8s)
+[20:11:20] stream A: 87 jobs
+[20:19:28] base__mlp__none__dp__s0: AUC-PR 0.3296 AUC-ROC 0.8148 F1 0.3346 eps 0.759 params 2898 (487.1s)
+[20:20:48] pca_none__mlp__none__dp__s1: AUC-PR 0.3576 AUC-ROC 0.8250 F1 0.3511 eps 0.759 params 15954 (613.3s)
+[09:27:04] stream A: 87 jobs
+[09:27:04] stream A: 87 jobs
+[09:27:04] stream B: 15 jobs
+[09:28:46] base__lr__none__dp__s0: AUC-PR 0.3040 AUC-ROC 0.7725 F1 0.3252 eps 0.759 params 146 (101.5s)
+[09:29:41] scale_minmax__mlp__none__dp__s0: AUC-PR 0.1959 AUC-ROC 0.7923 F1 0.1762 eps 0.759 params 2898 (156.8s)
+[09:31:18] base__mlp__none__dp__s1: AUC-PR 0.3277 AUC-ROC 0.8022 F1 0.3395 eps 0.759 params 2898 (151.5s)
+[09:32:12] scale_minmax__mlp__none__dp__s1: AUC-PR 0.2019 AUC-ROC 0.7872 F1 0.1831 eps 0.759 params 2898 (150.9s)
+[09:32:52] base__lr__none__dp__s1: AUC-PR 0.3036 AUC-ROC 0.7793 F1 0.3218 eps 0.759 params 146 (93.6s)
+[09:34:45] scale_minmax__mlp__none__dp__s2: AUC-PR 0.2066 AUC-ROC 0.7909 F1 0.1760 eps 0.759 params 2898 (151.8s)
+[09:35:29] base__mlp__none__dp__s2: AUC-PR 0.3180 AUC-ROC 0.8031 F1 0.3346 eps 0.759 params 2898 (156.5s)
+[09:37:13] base__lr__none__dp__s2: AUC-PR 0.3120 AUC-ROC 0.7788 F1 0.3204 eps 0.759 params 146 (103.7s)
+[09:37:22] pca_32__mlp__none__dp__s0: AUC-PR 0.3131 AUC-ROC 0.7931 F1 0.3228 eps 0.759 params 1618 (157.0s)
+[09:37:50] base__mlp__none__nodp__s0: AUC-PR 0.3855 AUC-ROC 0.8512 F1 0.3973 eps inf params 2898 (36.8s)
+[09:38:02] base__lr__none__nodp__s0: AUC-PR 0.3149 AUC-ROC 0.8113 F1 0.3303 eps inf params 146 (12.1s)
+[09:38:28] base__resnet__none__dp__s2: AUC-PR 0.2835 AUC-ROC 0.7443 F1 0.3218 eps 0.759 params 141698 (682.7s)
+[09:38:44] base__mlp__none__nodp__s1: AUC-PR 0.3700 AUC-ROC 0.8501 F1 0.3878 eps inf params 2898 (41.4s)
+[09:39:00] base__lr__none__nodp__s1: AUC-PR 0.3083 AUC-ROC 0.8101 F1 0.3245 eps inf params 146 (15.5s)
+[09:39:36] base__mlp__none__nodp__s2: AUC-PR 0.3792 AUC-ROC 0.8524 F1 0.3801 eps inf params 2898 (35.9s)
+[09:39:50] base__lr__none__nodp__s2: AUC-PR 0.3086 AUC-ROC 0.8136 F1 0.3426 eps inf params 146 (13.0s)
+[09:39:50] pca_32__mlp__none__dp__s1: AUC-PR 0.3156 AUC-ROC 0.7920 F1 0.3217 eps 0.759 params 1618 (148.1s)
+[09:42:11] pca_32__mlp__none__dp__s2: AUC-PR 0.2861 AUC-ROC 0.7908 F1 0.3072 eps 0.759 params 1618 (139.9s)
+[09:42:13] split_random__mlp__none__dp__s0: AUC-PR 0.3798 AUC-ROC 0.8302 F1 0.3593 eps 0.759 params 2898 (142.4s)
+[09:43:13] base__resnet__none__nodp__s0: AUC-PR 0.4041 AUC-ROC 0.8642 F1 0.3947 eps inf params 141698 (284.6s)
+[09:44:40] split_random__mlp__none__dp__s1: AUC-PR 0.3807 AUC-ROC 0.8198 F1 0.3634 eps 0.759 params 2898 (146.6s)
+[09:44:41] pca_128__mlp__none__dp__s0: AUC-PR 0.3420 AUC-ROC 0.8093 F1 0.3407 eps 0.759 params 4690 (149.3s)
+[09:46:38] stream A: 87 jobs
+[09:47:11] split_random__mlp__none__dp__s2: AUC-PR 0.3855 AUC-ROC 0.8354 F1 0.3525 eps 0.759 params 2898 (151.2s)
+[09:47:14] pca_128__mlp__none__dp__s1: AUC-PR 0.3500 AUC-ROC 0.8155 F1 0.3556 eps 0.759 params 4690 (152.8s)
+[09:48:09] base__resnet__none__nodp__s1: AUC-PR 0.4018 AUC-ROC 0.8603 F1 0.4265 eps inf params 141698 (295.6s)
+[09:48:52] encode_target__mlp__none__dp__s0: AUC-PR 0.3440 AUC-ROC 0.8246 F1 0.3393 eps 0.759 params 2898 (132.8s)
+[09:49:21] split_reverse__mlp__none__dp__s0: AUC-PR 0.2912 AUC-ROC 0.8144 F1 0.2994 eps 0.759 params 2898 (128.9s)
+[09:49:25] pca_128__mlp__none__dp__s2: AUC-PR 0.3383 AUC-ROC 0.8193 F1 0.3428 eps 0.759 params 4690 (130.5s)
+[09:51:09] encode_target__mlp__none__dp__s1: AUC-PR 0.3574 AUC-ROC 0.8268 F1 0.3580 eps 0.759 params 2898 (136.7s)
+[09:51:46] split_reverse__mlp__none__dp__s1: AUC-PR 0.2727 AUC-ROC 0.8066 F1 0.2814 eps 0.759 params 2898 (144.5s)
+[09:52:58] pca_none__mlp__none__dp__s2: AUC-PR 0.3678 AUC-ROC 0.8214 F1 0.3668 eps 0.759 params 15954 (211.7s)
+[09:53:12] base__resnet__none__nodp__s2: AUC-PR 0.4085 AUC-ROC 0.8654 F1 0.4134 eps inf params 141698 (302.2s)
+[09:53:50] encode_target__mlp__none__dp__s2: AUC-PR 0.3483 AUC-ROC 0.8237 F1 0.3477 eps 0.759 params 2898 (161.3s)
+[09:54:21] split_reverse__mlp__none__dp__s2: AUC-PR 0.2669 AUC-ROC 0.8109 F1 0.2802 eps 0.759 params 2898 (155.5s)
+[09:56:13] encode_label__mlp__none__dp__s0: AUC-PR 0.3154 AUC-ROC 0.7880 F1 0.3228 eps 0.759 params 2898 (141.7s)
+[09:56:15] combo_naive__mlp__none__dp__s0: AUC-PR 0.2783 AUC-ROC 0.7976 F1 0.2405 eps 0.759 params 14386 (195.5s)
+[09:56:43] impute_mean__mlp__none__dp__s0: AUC-PR 0.3389 AUC-ROC 0.8242 F1 0.3395 eps 0.759 params 2898 (141.2s)
+[09:58:24] encode_label__mlp__none__dp__s1: AUC-PR 0.3185 AUC-ROC 0.7766 F1 0.3319 eps 0.759 params 2898 (131.1s)
+[09:58:55] impute_mean__mlp__none__dp__s1: AUC-PR 0.3356 AUC-ROC 0.8023 F1 0.3250 eps 0.759 params 2898 (130.8s)
+[09:59:15] combo_naive__mlp__none__dp__s1: AUC-PR 0.2610 AUC-ROC 0.7916 F1 0.2315 eps 0.759 params 14386 (178.4s)
+[10:00:38] encode_label__mlp__none__dp__s2: AUC-PR 0.3271 AUC-ROC 0.7831 F1 0.3316 eps 0.759 params 2898 (133.5s)
+[10:01:10] impute_mean__mlp__none__dp__s2: AUC-PR 0.3158 AUC-ROC 0.8127 F1 0.3241 eps 0.759 params 2898 (135.3s)
+[10:02:04] encode_label__lr__none__dp__s0: AUC-PR 0.2524 AUC-ROC 0.7694 F1 0.3197 eps 0.759 params 146 (86.0s)
+[10:02:20] combo_naive__mlp__none__dp__s2: AUC-PR 0.2527 AUC-ROC 0.7842 F1 0.2284 eps 0.759 params 14386 (184.3s)
+[10:03:00] pca_none__resnet__none__dp__s0: AUC-PR 0.2957 AUC-ROC 0.7542 F1 0.3317 eps 0.759 params 193922 (586.8s)
+[10:03:27] impute_noflags__mlp__none__dp__s0: AUC-PR 0.3265 AUC-ROC 0.8042 F1 0.3397 eps 0.759 params 2898 (136.8s)
+[10:03:34] encode_label__lr__none__dp__s1: AUC-PR 0.2576 AUC-ROC 0.7787 F1 0.3176 eps 0.759 params 146 (89.5s)
+[10:05:05] encode_label__lr__none__dp__s2: AUC-PR 0.2554 AUC-ROC 0.7750 F1 0.3189 eps 0.759 params 146 (90.4s)
+[10:05:37] combo_std_nopca__mlp__none__dp__s0: AUC-PR 0.3457 AUC-ROC 0.8039 F1 0.3384 eps 0.759 params 15954 (195.5s)
+[10:05:50] impute_noflags__mlp__none__dp__s1: AUC-PR 0.3293 AUC-ROC 0.8078 F1 0.3526 eps 0.759 params 2898 (142.2s)
+[10:06:39] encode_target__lr__none__dp__s0: AUC-PR 0.3244 AUC-ROC 0.7992 F1 0.3235 eps 0.759 params 146 (93.6s)
+[10:08:06] encode_target__lr__none__dp__s1: AUC-PR 0.3296 AUC-ROC 0.7965 F1 0.3193 eps 0.759 params 146 (86.3s)
+[10:08:09] impute_noflags__mlp__none__dp__s2: AUC-PR 0.3320 AUC-ROC 0.8128 F1 0.3493 eps 0.759 params 2898 (138.5s)
+[10:08:54] combo_std_nopca__mlp__none__dp__s1: AUC-PR 0.3329 AUC-ROC 0.7989 F1 0.3274 eps 0.759 params 15954 (195.8s)
+[10:09:37] encode_target__lr__none__dp__s2: AUC-PR 0.3334 AUC-ROC 0.7983 F1 0.3160 eps 0.759 params 146 (91.1s)
+[10:09:37] stream A: done
+[10:10:05] stream B: 15 jobs
+[10:12:01] base__mlp__borderline__dp__s0: AUC-PR 0.3213 AUC-ROC 0.8297 F1 0.3552 eps 0.668 params 2898 (185.7s)
+[10:12:05] combo_std_nopca__mlp__none__dp__s2: AUC-PR 0.3415 AUC-ROC 0.8018 F1 0.3523 eps 0.759 params 15954 (188.8s)
+[10:12:45] pca_none__resnet__none__dp__s1: AUC-PR 0.2990 AUC-ROC 0.7747 F1 0.3371 eps 0.759 params 193922 (582.8s)
+[10:14:27] pca_none__lr__none__dp__s0: AUC-PR 0.3663 AUC-ROC 0.8057 F1 0.3821 eps 0.759 params 962 (141.3s)
+[10:15:18] base__mlp__borderline__dp__s1: AUC-PR 0.3315 AUC-ROC 0.8227 F1 0.3519 eps 0.668 params 2898 (196.6s)
+[10:16:50] pca_none__lr__none__dp__s1: AUC-PR 0.3636 AUC-ROC 0.8031 F1 0.3651 eps 0.759 params 962 (140.9s)
+[10:18:29] base__mlp__borderline__dp__s2: AUC-PR 0.3142 AUC-ROC 0.8258 F1 0.3565 eps 0.668 params 2898 (191.2s)
+[10:19:14] pca_none__lr__none__dp__s2: AUC-PR 0.3656 AUC-ROC 0.8088 F1 0.3760 eps 0.759 params 962 (142.9s)
+[10:19:18] scale_std__resnet__none__dp__s0: AUC-PR 0.2828 AUC-ROC 0.7467 F1 0.2886 eps 0.759 params 141698 (552.9s)
+[10:20:41] pca_32__lr__none__dp__s0: AUC-PR 0.2772 AUC-ROC 0.7508 F1 0.3050 eps 0.759 params 66 (86.1s)
+[10:21:48] base__mlp__smote__dp__s0: AUC-PR 0.3263 AUC-ROC 0.8299 F1 0.3572 eps 0.668 params 2898 (195.8s)
+[10:22:13] pca_32__lr__none__dp__s1: AUC-PR 0.2770 AUC-ROC 0.7493 F1 0.3051 eps 0.759 params 66 (92.2s)
+[10:23:02] pca_none__resnet__none__dp__s2: AUC-PR 0.2939 AUC-ROC 0.7609 F1 0.3241 eps 0.759 params 193922 (615.7s)
+[10:23:25] stream B: 15 jobs
+[10:23:47] pca_32__lr__none__dp__s2: AUC-PR 0.2795 AUC-ROC 0.7495 F1 0.3061 eps 0.759 params 66 (93.1s)
+[10:25:06] base__mlp__smote__dp__s1: AUC-PR 0.3397 AUC-ROC 0.8285 F1 0.3751 eps 0.668 params 2898 (197.9s)
+[10:25:20] pca_128__lr__none__dp__s0: AUC-PR 0.3416 AUC-ROC 0.7874 F1 0.3489 eps 0.759 params 258 (92.9s)
+[10:26:56] pca_128__lr__none__dp__s1: AUC-PR 0.3453 AUC-ROC 0.7929 F1 0.3541 eps 0.759 params 258 (95.2s)
+[10:28:24] base__mlp__smote__dp__s2: AUC-PR 0.3312 AUC-ROC 0.8312 F1 0.3687 eps 0.668 params 2898 (197.3s)
+[10:28:30] pca_128__lr__none__dp__s2: AUC-PR 0.3472 AUC-ROC 0.7915 F1 0.3466 eps 0.759 params 258 (93.4s)
+[10:28:42] scale_std__resnet__none__dp__s1: AUC-PR 0.2799 AUC-ROC 0.7402 F1 0.3080 eps 0.759 params 141698 (563.1s)
+[10:30:04] scale_minmax__lr__none__dp__s0: AUC-PR 0.1779 AUC-ROC 0.7810 F1 0.2192 eps 0.759 params 146 (94.1s)
+[10:31:32] scale_minmax__lr__none__dp__s1: AUC-PR 0.1812 AUC-ROC 0.7799 F1 0.2194 eps 0.759 params 146 (87.4s)
+[10:32:17] base__mlp__adasyn__dp__s0: AUC-PR 0.3358 AUC-ROC 0.8227 F1 0.3628 eps 0.671 params 2898 (185.3s)
+[10:33:01] scale_minmax__lr__none__dp__s2: AUC-PR 0.1769 AUC-ROC 0.7803 F1 0.2256 eps 0.759 params 146 (89.2s)
+[10:33:35] combo_std_nopca__resnet__none__dp__s0: AUC-PR 0.3026 AUC-ROC 0.7459 F1 0.3197 eps 0.759 params 193922 (609.2s)
+[10:35:14] combo_naive__lr__none__dp__s0: AUC-PR 0.2352 AUC-ROC 0.7934 F1 0.2481 eps 0.759 params 864 (131.7s)
+[10:35:25] base__mlp__adasyn__dp__s1: AUC-PR 0.3291 AUC-ROC 0.8266 F1 0.3754 eps 0.671 params 2898 (187.9s)
+[10:37:26] combo_naive__lr__none__dp__s1: AUC-PR 0.2308 AUC-ROC 0.7922 F1 0.2463 eps 0.759 params 864 (130.1s)
+[10:37:32] scale_std__resnet__none__dp__s2: AUC-PR 0.2816 AUC-ROC 0.7528 F1 0.3078 eps 0.759 params 141698 (528.8s)
+[10:37:33] stream B: done
+[10:38:34] base__mlp__adasyn__dp__s2: AUC-PR 0.3329 AUC-ROC 0.8282 F1 0.3563 eps 0.671 params 2898 (188.4s)
+[10:39:43] combo_naive__lr__none__dp__s2: AUC-PR 0.2305 AUC-ROC 0.7932 F1 0.2489 eps 0.759 params 864 (135.9s)
+[10:40:03] scale_std__lr__none__dp__s0: AUC-PR 0.2932 AUC-ROC 0.7272 F1 0.2998 eps 0.759 params 146 (88.6s)
+[10:41:38] scale_std__lr__none__dp__s1: AUC-PR 0.2945 AUC-ROC 0.7365 F1 0.3015 eps 0.759 params 146 (94.8s)
+[10:42:07] combo_std_nopca__lr__none__dp__s0: AUC-PR 0.3065 AUC-ROC 0.7542 F1 0.3441 eps 0.759 params 962 (142.7s)
+[10:43:12] scale_std__lr__none__dp__s2: AUC-PR 0.2968 AUC-ROC 0.7380 F1 0.3096 eps 0.759 params 146 (93.6s)
+[10:43:13] stream A: done
+[10:43:31] combo_std_nopca__resnet__none__dp__s1: AUC-PR 0.2922 AUC-ROC 0.7585 F1 0.3140 eps 0.759 params 193922 (593.7s)
+[10:44:41] combo_std_nopca__lr__none__dp__s1: AUC-PR 0.3175 AUC-ROC 0.7617 F1 0.3461 eps 0.759 params 962 (152.1s)
+[10:47:18] combo_std_nopca__lr__none__dp__s2: AUC-PR 0.3190 AUC-ROC 0.7627 F1 0.3536 eps 0.759 params 962 (155.9s)
+[10:47:18] stream A: done
+[10:49:07] combo_std_nopca__resnet__none__dp__s2: AUC-PR 0.2948 AUC-ROC 0.7504 F1 0.2964 eps 0.759 params 193922 (655.4s)
+[10:49:07] stream B: done
+[10:49:07] stream B: done

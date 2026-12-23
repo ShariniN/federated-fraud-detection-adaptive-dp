@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """Compile every finished experiment into results/RESULTS.md (tables + figure links).
 
+LEGACY (revision stage, in-process engine). The final results come from experiments/run_all.py (Flower). To re-run this script against the archived revision results, set FYP_RESULTS_ROOT=results/revised.
+
 Safe to run at any time; sections whose inputs are missing are skipped.
     python experiments/make_results_report.py
 """
@@ -31,13 +33,13 @@ def main():
     out = [f'# Results — compiled {datetime.datetime.now():%Y-%m-%d %H:%M}', '',
            'All numbers are hold-out (most recent 10 % of transactions, 59,054 rows, 3.75 % fraud) unless stated. '
            'AUC-PR is the primary metric (random = 0.0375). Thresholds for F1/recall are fitted on the pooled client '
-           'calibration folds. epsilon values are per client (max over clients) at delta = 1e-5, RDP accountant, '
+           'validation folds. epsilon values are per client (max over clients) at delta = 1e-5, RDP accountant, '
            'composed over all rounds; budget-first calibration targets epsilon = 3 unless stated.', '']
 
     # ------------------------------------------------------------------ baselines
     t = md_file(os.path.join(RESULTS_ROOT, 'baselines', 'table_centralised.md'))
     if t:
-        out += ['## 1. Centralised baselines (pooled client training folds, no SMOTE, class weights)', '', t, '',
+        out += ['## 1. Centralised baselines (pooled client training folds, no resampling)', '', t, '',
                 f'![]({rel(os.path.join(RESULTS_ROOT, "baselines", "centralised_auc_pr.png"))})', '']
     t = md_file(os.path.join(RESULTS_ROOT, 'baselines', 'table_local_only.md'))
     if t:
@@ -83,14 +85,14 @@ def main():
         out += ['## 4. Federation dividend and privacy tax, per bank (AUC-PR on each bank\'s own test fold)', '',
                 write_markdown_table(rows, ['bank', 'n_train', 'local no-DP', 'local DP eps3', 'federated no-DP', 'federated DP (A)',
                                             'federated DP full (D)', 'dividend = D - local DP', 'privacy tax = D - fed no-DP']),
-                '', 'Positive dividend: the bank does better inside the private federation than training alone under the same '
+                '', 'Positive dividend means the bank does better inside the private federation than training alone under the same '
                 'privacy budget. Privacy tax: what formal DP costs relative to a non-private federation.', '']
 
     # ------------------------------------------------------------------ privacy ledger
     p = sorted(glob.glob(os.path.join(FED, 'full_system', 'seed_*', 'privacy.json')))
     if p:
         j = load_json(p[0])
-        rows = [[r['client'], r['n_train'], f"{r['fraud_rate']:.3%}", f"{r['q']:.4f}", r['sigma'], r['steps'], r['epsilon'], r['delta']]
+        rows = [[r['client'], r['n_train'], (format(r["fraud_rate"], ".3%") if "fraud_rate" in r else "withheld"), f"{r['q']:.4f}", r['sigma'], r['steps'], r['epsilon'], r['delta']]
                 for r in j['per_client']]
         out += ['## 5. Privacy ledger (full system, seed 0)', '',
                 write_markdown_table(rows, ['client', 'n_train', 'fraud rate', 'q = 1/ceil(n/B)', 'sigma', 'steps', 'epsilon', 'delta']), '',
@@ -121,7 +123,7 @@ def main():
                     out += [f"*{name}* (Component-1 allocation at lambda = 0.5 on the hold-out): mean uncertainty fraud "
                             f"{a['mean_u_fraud']:.3f} vs benign {a['mean_u_benign']:.3f}; mean clip scale w fraud {a['mean_w_fraud']:.3f} "
                             f"vs benign {a['mean_w_benign']:.3f} (ratio {a['w_ratio_fraud_over_benign']:.2f}); "
-                            f"borderline frauds (u > 0.5): {a['borderline_fraud_share']:.1%}."]
+                            f"frauds below 0.5 model probability: {a.get('fraud_below_half_probability', a.get('borderline_fraud_share', 0)):.1%}."]
             out += ['']
 
     # ------------------------------------------------------------------ attacks

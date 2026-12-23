@@ -60,8 +60,8 @@ class ResidualBlock(nn.Module):
 class TabularResNet(nn.Module):
     """Deep residual network adapted for 1-D tabular fraud data.
 
-    Hypothesis: The ~200K parameter count incurs a higher DP-SGD gradient
-    noise overhead than FraudMLP (~50K params), negating any representational
+    Hypothesis: The 141,698 parameters at 72 inputs incurs a higher DP-SGD gradient
+    noise overhead than FraudMLP (2,898 parameters), negating any representational
     benefit from residual connections at the same epsilon budget.
     (Gorishniy et al., 2021; Anil et al., 2021)
 

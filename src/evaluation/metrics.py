@@ -38,14 +38,28 @@ def predict_fraud_proba(model, X, device='cpu', batch_size=8192):
 
 
 def best_f1_threshold(y_true, proba, grid=None):
-    """Threshold maximising F1 on the given (calibration) split."""
-    grid = np.arange(0.02, 0.99, 0.01) if grid is None else grid
-    best_tau, best_f1 = 0.5, -1.0
-    for tau in grid:
-        f1 = f1_score(y_true, (proba >= tau).astype(int), zero_division=0)
-        if f1 > best_f1:
-            best_f1, best_tau = f1, float(tau)
-    return round(best_tau, 2), float(best_f1)
+    """Threshold maximising F1 on the given (validation) split.
+
+    Exact search over every distinct score via the precision-recall curve. (Until 25 Nov 2026 a
+    fixed grid 0.02-0.98 was used; DP models trained on 3.5% fraud often score every row below
+    0.05, so the optimum fell below the grid and the threshold was stuck at its floor.)
+    A ``grid`` can still be passed to reproduce the old behaviour.
+    """
+    y_true = np.asarray(y_true)
+    proba = np.asarray(proba, dtype=np.float64)
+    if grid is not None:
+        best_tau, best_f1 = 0.5, -1.0
+        for tau in grid:
+            f1 = f1_score(y_true, (proba >= tau).astype(int), zero_division=0)
+            if f1 > best_f1:
+                best_f1, best_tau = f1, float(tau)
+        return round(best_tau, 2), float(best_f1)
+    if y_true.sum() == 0 or y_true.sum() == len(y_true):
+        return 0.5, 0.0
+    precision, recall, thresholds = precision_recall_curve(y_true, proba)
+    f1 = 2 * precision[:-1] * recall[:-1] / np.maximum(precision[:-1] + recall[:-1], 1e-12)
+    i = int(np.argmax(f1))
+    return float(thresholds[i]), float(f1[i])
 
 
 def tpr_at_fpr(y_true, score, fpr_targets=(0.001, 0.01)):
@@ -72,7 +86,7 @@ def evaluate_model(model, X_test, y_test, X_cal=None, y_cal=None, device='cpu', 
     if tau is None:
         if X_cal is not None and y_cal is not None and int(np.sum(y_cal)) > 0:
             tau, _ = best_f1_threshold(y_cal, predict_fraud_proba(model, X_cal, device))
-            out['tau_source'] = 'calibration'
+            out['tau_source'] = 'validation'
         else:
             tau, out['tau_source'] = 0.5, 'default'
     out['tau'] = float(tau)

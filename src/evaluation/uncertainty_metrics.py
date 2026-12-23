@@ -16,7 +16,7 @@ def uncertainty_allocation(model, X, y, lambda_adapt=0.5, min_scale=0.1, device=
     """Component-1 diagnostic: how the per-sample sensitivity budget is allocated by class.
 
     Returns mean uncertainty u and mean clip scale w = (1-lambda) + lambda*u for fraud and benign
-    samples, the fraud/benign ratio of w, and the share of frauds that are 'borderline' (u > 0.5,
+    samples, the fraud/benign ratio of w, and the share of frauds below 0.5 fraud probability (u > 0.5,
     i.e. the model would misclassify them). Under uniform DP-SGD every sample has w = 1.
     """
     from ..dp.noise_adaptation import uncertainty_to_clip_scale
@@ -27,7 +27,7 @@ def uncertainty_allocation(model, X, y, lambda_adapt=0.5, min_scale=0.1, device=
     out = {'lambda_adapt': lambda_adapt,
            'mean_u_fraud': float(u[f].mean()) if f.any() else None, 'mean_u_benign': float(u[b].mean()) if b.any() else None,
            'mean_w_fraud': float(w[f].mean()) if f.any() else None, 'mean_w_benign': float(w[b].mean()) if b.any() else None,
-           'borderline_fraud_share': float((u[f] > 0.5).mean()) if f.any() else None}
+           'fraud_below_half_probability': float((u[f] > 0.5).mean()) if f.any() else None}
     out['w_ratio_fraud_over_benign'] = (out['mean_w_fraud'] / out['mean_w_benign']) if (out['mean_w_fraud'] and out['mean_w_benign']) else None
     return out
 

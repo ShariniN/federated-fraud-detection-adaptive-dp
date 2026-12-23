@@ -1,0 +1,61 @@
+# Flower App for the uncertainty-aware federated fraud-detection framework.
+#
+#   flwr run flower_app --stream
+#   flwr run flower_app --stream --run-config "config='experiments/configs/baseline_dp_fedavg.yaml' num-server-rounds=5 seed=1"
+#
+# The app is a thin shim: it adds `project-root` to sys.path and delegates to
+# src/federated/flower_engine.py, so `flwr run` packages only these few files and
+# never the raw data or experiment caches. Set project-root to this checkout.
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fedfraud"
+version = "1.0.0"
+description = "Hierarchical adaptive DP federated fraud detection (FYP) - Flower App"
+license = "MIT"
+dependencies = ["flwr>=1.30.0", "torch>=2.12.0", "opacus>=1.6.0", "scikit-learn>=1.8.0", "PyYAML>=6.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]
+
+[tool.flwr.app]
+publisher = "fyp"
+
+[tool.flwr.app.components]
+serverapp = "fedfraud.server_app:app"
+clientapp = "fedfraud.client_app:app"
+
+[tool.flwr.app.config]
+project-root = "E:/FYP/federated-fraud-detection-adaptive-dp-main"
+config = "experiments/configs/full_system.yaml"
+data-dir = "data/final/pca72"
+out-dir = "results/final/flower_cli"
+num-server-rounds = 3
+seed = 0
+
+
+#######################################################################
+# CONFIGURATION MIGRATION NOTICE:
+#
+# What was previously called "federation config" for SuperLink
+# connections in pyproject.toml has been renamed and moved.
+#
+# These settings are now **SuperLink connection configuration**
+# and are defined in the Flower configuration file.
+#
+# The entries below are commented out intentionally and are kept
+# only as a migration reference.
+#
+# Docs: https://flower.ai/docs/framework/ref-flower-configuration.html
+#######################################################################
+
+# [tool.flwr.federations]
+# default = "local-simulation"
+
+# [tool.flwr.federations.local-simulation]
+# options.num-supernodes = 5
+# options.backend.client-resources.num-cpus = 1
+# options.backend.client-resources.num-gpus = 0.0

@@ -1,24 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Midpoint-feedback study (2 Oct 2026): justify every pipeline and model choice by comparison.
-
-Supervisor feedback asked for evidence that each preprocessing choice beats its
-alternatives, that the split direction matters, that float32 loses nothing, that
-the model ranking is not an artefact of the pipeline, and that FraudMLP is the
-right model. Everything here reuses the project's own preprocessing functions,
-so the `base` variant reproduces data/processed_clean exactly (checked by `prep`).
-
-Subcommands (all resumable; finished work is skipped):
-    python experiments/feedback_study.py prep                 # build every pipeline variant
-    python experiments/feedback_study.py floatcheck           # float32 vs float64
-    python experiments/feedback_study.py train --stream A     # MLP + LR jobs
-    python experiments/feedback_study.py train --stream B     # Tabular ResNet jobs
-    python experiments/feedback_study.py report               # tables -> results/feedback/
-
-Training protocol is identical to the midpoint: pooled client training folds,
-Borderline-SMOTE (ratio 0.3, k=5, seed 42) on training data only, DP-SGD via
-Opacus (C=1, sigma=1, batch 512, 15 epochs, Adam 1e-3, delta 1e-5), threshold
-chosen on the pooled calibration folds, scored on the hold-out. Unlike the
-midpoint, every run is seeded (seeds 0, 1, 2) so variants can be compared.
+"""Midpoint viva study on the earlier 90% of the IEEE-CIS timeline.
+Compare preprocessing, storage precision and model rankings with matched seeds.
+The newest 10% is reserved for the final federated benchmark. Validation rows
+set operating thresholds. A separate development window scores each variant.
 """
 
 import argparse
@@ -33,11 +17,11 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
+from filelock import FileLock
 from sklearn.decomposition import PCA
 from sklearn.impute import SimpleImputer
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import train_test_split, KFold
 from sklearn.preprocessing import MinMaxScaler, PowerTransformer, StandardScaler
-from torch.utils.data import DataLoader, TensorDataset
 
 from src.preprocessing.pipeline import _classify_columns, _downcast
 from src.preprocessing.imputation import (_existing, _impute_chunked, apply_imputation,
@@ -48,9 +32,9 @@ from src.preprocessing.encoding import (apply_frequency_encoding, apply_ordinal_
 from src.preprocessing.transforms import (_transform_chunked, apply_transforms,
                                           power_transform, standard_scale)
 from src.preprocessing.pca import apply_pca, fit_pca
-from src.preprocessing.partition import dirichlet_partition
+from src.preprocessing.partition import dirichlet_partition, fold_roles
 from src.evaluation.train_utils import (apply_borderline_smote, compute_all_metrics,
-                                        train_model_dp)
+                                        train_model_dp, training_loader)
 from src.models.mlp import FraudMLP
 from src.models.baselines import LogisticRegressionModel, TabularResNet
 from src.utils import set_seed
@@ -87,7 +71,7 @@ VARIANTS = {
 
 # Variants on which Logistic Regression is also run: the steps that can change model ranking.
 LR_VARIANTS = ('pca_none', 'pca_32', 'pca_128', 'scale_std', 'scale_minmax',
-               'encode_label', 'encode_target', 'combo_naive')
+               'encode_label', 'encode_target', 'combo_naive', 'combo_std_nopca')
 
 
 def cfg_of(name):
@@ -114,7 +98,8 @@ def raw_merged():
 
 
 def split_frame(df, how, holdout=0.10, seed=42):
-    df = df.sort_values('TransactionDT')
+    df = df.sort_values(['TransactionDT', 'TransactionID'])
+    df = df.iloc[:int(0.90 * len(df))]  # earlier development period; final window is reserved
     y = df['isFraud'].values.astype(np.int64)
     feats = df.drop(columns=['isFraud', 'TransactionID'])
     n = len(feats)
@@ -170,6 +155,11 @@ def build_pre_pca(c):
         return d['X_fed'], d['y_fed'], d['X_pub'], d['y_pub'], list(d['cols'])
     LOG(f'  steps 1-5 for {key}')
     df_fed, y_fed, df_pub, y_pub = split_frame(raw_merged(), c['split'])
+    roles = fold_roles(y_fed)
+    fit = roles == 0
+    validation = roles == 1
+    df_pub = pd.concat([df_fed.iloc[validation], df_pub], ignore_index=True)
+    df_fed = df_fed.iloc[fit].copy()
     gc.collect()
     categorical_cols, ordinal_cols, freq_cols, numerical_cols = _classify_columns(df_fed)
 
@@ -189,8 +179,13 @@ def build_pre_pca(c):
             df_pub = apply_frequency_encoding(df_pub, freq_cols, maps)
         elif c['encode'] == 'target':
             fold = df_fed[freq_cols].copy()
-            fold['isFraud'] = y_fed
-            df_fed, maps = target_encode(df_fed, freq_cols, 'isFraud', fold)
+            fold['isFraud'] = y_fed[fit]
+            _, maps = target_encode(fold.iloc[:0], freq_cols, 'isFraud', fold)
+            encoded = np.empty((len(fold), len(freq_cols)), dtype=np.float32)
+            for train, held in KFold(5, shuffle=True, random_state=42).split(fold):
+                values, _ = target_encode(fold.iloc[held], freq_cols, 'isFraud', fold.iloc[train])
+                encoded[held] = values[freq_cols].to_numpy()
+            df_fed[freq_cols] = encoded
             df_pub = apply_target_encoding(df_pub, freq_cols, maps)
             del fold
         else:
@@ -226,10 +221,18 @@ def pool_partitions(X_fed, y_fed):
     parts = dirichlet_partition(X_fed, y_fed, 5, alpha=0.5, random_state=42,
                                 min_samples_per_client=25, verbose=False)
     cat = lambda split, i: np.concatenate([p[split][i] for p in parts])
-    return cat('train', 0), cat('train', 1), cat('calibration', 0), cat('calibration', 1)
+    return cat('train', 0), cat('train', 1), cat('validation', 0), cat('validation', 1)
 
 
 def build_variant(name):
+    os.makedirs(CACHE, exist_ok=True)
+    # Two streams may arrive at this step together. Serialize cache writes,
+    # including intermediates shared by several PCA variants.
+    with FileLock(os.path.join(CACHE, 'preparation.lock')):
+        _build_variant(name)
+
+
+def _build_variant(name):
     path = variant_path(name)
     if os.path.exists(path):
         return
@@ -245,25 +248,16 @@ def build_variant(name):
         X_fed = apply_pca(frame, pca, feats).to_numpy(dtype=np.float32)
         del frame
         X_pub = apply_pca(pd.DataFrame(X_pub, columns=cols), pca, feats).to_numpy(dtype=np.float32)
-    Xtr, ytr, Xc, yc = pool_partitions(X_fed, y_fed)
+    roles = fold_roles(y_fed)
+    Xtr, ytr = X_fed, y_fed[roles == 0]
+    yc = y_fed[roles == 1]
+    Xc, X_pub = X_pub[:len(yc)], X_pub[len(yc):]
     tmp = path[:-4] + '.tmp.npz'
     np.savez(tmp, X_train=Xtr, y_train=ytr, X_cal=Xc, y_cal=yc, X_test=X_pub, y_test=y_pub,
              dim=X_pub.shape[1], pca_variance=-1.0 if var is None else var)
     os.replace(tmp, path)
     LOG(f'prep {name}: dim={X_pub.shape[1]} train={len(ytr)} cal={len(yc)} test={len(y_pub)} '
         f'test-fraud={y_pub.mean():.4f} pca_var={var} ({time.time() - t0:.0f}s)')
-
-
-def check_base_matches_official():
-    """The base variant must reproduce the official processed data exactly."""
-    from src.evaluation.train_utils import load_real_data
-    X, y, Xc, yc, Xt, yt, _ = load_real_data('data/processed_clean')
-    d = np.load(variant_path('base'))
-    same = (np.array_equal(d['y_train'], y) and np.array_equal(d['y_test'], yt)
-            and np.array_equal(d['y_cal'], yc))
-    diff = max(float(np.max(np.abs(d['X_train'] - X))), float(np.max(np.abs(d['X_test'] - Xt))))
-    LOG(f'base vs official processed_clean: labels identical={same}, max |feature diff|={diff:.3g}')
-    return same, diff
 
 
 # --------------------------------------------------------------------------- training
@@ -275,6 +269,9 @@ def build_model(name, dim):
 
 
 def resampled_train(name, how):
+    if how == 'none':
+        with np.load(variant_path(name)) as data:
+            return data['X_train'], data['y_train']
     path = os.path.join(CACHE, f'train_{name}_{how}.npz')
     if os.path.exists(path):
         d = np.load(path)
@@ -297,13 +294,10 @@ def resampled_train(name, how):
 
 def train_nonprivate(model, X, y, seed, epochs=15, lr=1e-3, batch_size=512):
     """Same loop as train_model_dp without Opacus (no clipping, no noise)."""
-    n_fraud = int(y.sum())
-    w = torch.tensor([1.0, (len(y) - n_fraud) / max(n_fraud, 1)], dtype=torch.float32)
-    crit = nn.CrossEntropyLoss(weight=w)
+    crit = nn.CrossEntropyLoss()
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     g = torch.Generator(); g.manual_seed(seed)
-    dl = DataLoader(TensorDataset(torch.tensor(X), torch.tensor(y, dtype=torch.long)),
-                    batch_size=batch_size, shuffle=True, generator=g)
+    dl = training_loader(torch.as_tensor(X), torch.as_tensor(y, dtype=torch.long), batch_size, g)
     model.train()
     for _ in range(epochs):
         for xb, yb in dl:
@@ -317,12 +311,17 @@ def job_id(j):
 
 
 def run_job(j):
+    os.makedirs(RUNS, exist_ok=True)
     out = os.path.join(RUNS, job_id(j) + '.json')
+    with FileLock(os.path.join(CACHE, job_id(j) + '.lock')):
+        _run_job(j, out)
+
+
+def _run_job(j, out):
     if os.path.exists(out):
         return
-    while not os.path.exists(variant_path(j['variant'])):   # stream B can overtake `prep`
-        time.sleep(60)
-    time.sleep(2)
+    if not os.path.exists(variant_path(j['variant'])):
+        raise FileNotFoundError(f"Prepare variant {j['variant']} before training")
     d = np.load(variant_path(j['variant']))
     X, y = resampled_train(j['variant'], j['resample'])
     set_seed(j['seed'])
@@ -341,29 +340,29 @@ def run_job(j):
                                            'best_tau', 'threshold_optimism')},
                confusion_matrix=np.asarray(m['confusion_matrix']).tolist())
     os.makedirs(RUNS, exist_ok=True)
-    with open(out, 'w') as f:
+    with open(out + '.tmp', 'w') as f:
         json.dump(rec, f, indent=1)
+    os.replace(out + '.tmp', out)
     LOG(f"{job_id(j)}: AUC-PR {rec['auc_pr']:.4f} AUC-ROC {rec['auc_roc']:.4f} "
         f"F1 {rec['f1_calibrated']:.4f} eps {eps if eps == float('inf') else round(eps, 3)} "
         f"params {params} ({rec['time_s']}s)")
 
 
 def jobs(stream):
-    J = lambda v, m, r='borderline', p=True, s=0: dict(variant=v, model=m, resample=r, private=p, seed=s)
+    J = lambda v, m, r='none', p=True, s=0: dict(variant=v, model=m, resample=r, private=p, seed=s)
     if stream == 'A':
         # Most important first: FraudMLP on every variant (points 3-6), then resampling,
         # then Logistic Regression on the variants that test pipeline-model interaction (point 7).
         out = [J('base', m, s=s) for s in SEEDS for m in ('mlp', 'lr')]
         out += [J('base', m, p=False, s=s) for s in SEEDS for m in ('mlp', 'lr')]
         out += [J(v, 'mlp', s=s) for v in VARIANTS if v != 'base' for s in SEEDS]
-        out += [J('base', 'mlp', r, s=s) for r in ('none', 'smote', 'adasyn') for s in SEEDS]
+        out += [J('base', 'mlp', r, s=s) for r in ('borderline', 'smote', 'adasyn') for s in SEEDS]
         out += [J(v, 'lr', s=s) for v in LR_VARIANTS for s in SEEDS]
         return out
     if stream == 'B':
         out = [J('base', 'resnet', s=s) for s in SEEDS]
         out += [J('base', 'resnet', p=False, s=s) for s in SEEDS]
-        out += [J(v, 'resnet') for v in ('pca_none', 'pca_32', 'scale_minmax', 'encode_label',
-                                          'pca_128', 'scale_std', 'split_random')]
+        out += [J(v, 'resnet', s=s) for v in ('pca_none', 'scale_std', 'combo_std_nopca') for s in SEEDS]
         return out
     raise ValueError(stream)
 
@@ -412,6 +411,7 @@ def float_check():
     if 'pipeline' not in res:
         LOG('float check (b): identical pipeline in float32 vs float64 on a 25% subsample')
         tx = pd.read_csv(os.path.join(RAW, 'train_transaction.csv'))      # float64, as on disk
+        tx = tx.sort_values(['TransactionDT', 'TransactionID']).iloc[:int(0.9 * len(tx))]
         tx = tx.sample(frac=0.25, random_state=42)
         df64 = pd.merge(tx, pd.read_csv(os.path.join(RAW, 'train_identity.csv')),
                         on='TransactionID', how='left')
@@ -430,14 +430,15 @@ def float_check():
                                max_abs_feature_diff_raw=diff, min_component_correlation=corr, runs={})
         for dtname, (Xf, yf, Xp, yp) in feats.items():
             Xtr, ytr, Xc, yc = pool_partitions(Xf.astype(np.float32), yf)
-            Xs, ys = apply_borderline_smote(Xtr, ytr)
+            Xs, ys = Xtr, ytr
             for s in SEEDS:
                 set_seed(s)
                 mdl, eps = train_model_dp(FraudMLP(input_dim=Xf.shape[1]), Xs, ys, verbose=False, **DP)
                 m = compute_all_metrics(mdl, Xp.astype(np.float32), yp, X_cal=Xc, y_cal=yc)
                 res['pipeline']['runs'].setdefault(dtname, []).append(
                     dict(seed=s, auc_pr=float(m['auc_pr']), auc_roc=float(m['auc_roc']),
-                         f1=float(m['f1_calibrated']), epsilon=float(eps)))
+                         f1=float(m['f1_calibrated']), recall=float(m['recall_calibrated']),
+                         accuracy=float(np.trace(m['confusion_matrix']) / len(yp)), epsilon=float(eps)))
         json.dump(res, open(out_path, 'w'), indent=1)
         r = res['pipeline']
         LOG(f"  max feature diff {diff_aligned:.2e}, min component correlation {corr:.6f}; "
@@ -451,11 +452,15 @@ def mini_pipeline(df, dtype):
     Mirrors the real pipeline: each transform is computed in float64 and its output
     stored in `dtype` before the next step (the project stores float32), and PCA is
     fitted on the stored matrix. The float32 and float64 calls differ only in `dtype`."""
-    df = df.sort_values('TransactionDT')
+    df = df.sort_values(['TransactionDT', 'TransactionID'])
     y = df['isFraud'].values.astype(np.int64)
     feats = df.drop(columns=['isFraud', 'TransactionID'])
     n_fed = int(0.9 * len(feats))
-    fed, pub = feats.iloc[:n_fed], feats.iloc[n_fed:]
+    roles = fold_roles(y[:n_fed])
+    fit_rows = np.flatnonzero(roles == 0)
+    others = np.flatnonzero(roles != 0)
+    fed = feats.iloc[fit_rows]
+    pub = feats.iloc[np.r_[others, np.arange(n_fed, len(feats))]]
     cat_cols, ord_cols, freq_cols, num_cols = _classify_columns(fed)
 
     num_imp = SimpleImputer(strategy='median').fit(fed[num_cols].to_numpy(dtype=np.float64))
@@ -476,8 +481,8 @@ def mini_pipeline(df, dtype):
 
     Xf, Xp = assemble(fed), assemble(pub)
     rs = np.random.RandomState(42)
-    fit_rows = rs.choice(len(Xf), size=min(100_000, len(Xf)), replace=False)
-    pt = PowerTransformer(method='yeo-johnson', standardize=False).fit(Xf[fit_rows].astype(np.float64))
+    power_rows = np.sort(rs.choice(len(Xf), size=min(100_000, len(Xf)), replace=False))
+    pt = PowerTransformer(method='yeo-johnson', standardize=False).fit(Xf[power_rows].astype(np.float64))
     def guard(X):   # same overflow guard as transforms._transform_chunked in the real pipeline
         X = np.nan_to_num(X, nan=0.0, posinf=1e9, neginf=-1e9)
         return np.clip(X, -1e9, 1e9)
@@ -487,7 +492,13 @@ def mini_pipeline(df, dtype):
     Xf = np.nan_to_num(sc.transform(Xf.astype(np.float64))).astype(dtype)
     Xp = np.nan_to_num(sc.transform(Xp.astype(np.float64))).astype(dtype)
     pca = PCA(n_components=72, svd_solver='randomized', random_state=42).fit(Xf)
-    return (pca.transform(Xf).astype(dtype), y[:n_fed], pca.transform(Xp).astype(dtype), y[n_fed:])
+    xp = pca.transform(Xp).astype(dtype)
+    if not np.array_equal(np.sort(np.r_[fit_rows, others]), np.arange(n_fed)):
+        raise ValueError('PCA outputs must cover each source row exactly once')
+    projected = np.empty((n_fed, 72), dtype=dtype)
+    projected[fit_rows] = pca.transform(Xf).astype(dtype)
+    projected[others] = xp[:len(others)]
+    return projected, y[:n_fed], xp[len(others):], y[n_fed:]
 
 
 # --------------------------------------------------------------------------- report
@@ -509,7 +520,7 @@ def report():
         time_s=('time_s', 'mean')).reset_index()
     agg.to_csv(os.path.join(OUT, 'feedback_summary.csv'), index=False)
 
-    def row(v, m='mlp', r='borderline', priv='DP'):
+    def row(v, m='mlp', r='none', priv='DP'):
         x = agg[(agg['variant'] == v) & (agg['model'] == m) & (agg['resample'] == r) & (agg['privacy'] == priv)]
         return None if x.empty else x.iloc[0]
 
@@ -524,6 +535,8 @@ def report():
         return txt
 
     names = {'mlp': 'FraudMLP', 'lr': 'Logistic Regression', 'resnet': 'Tabular ResNet'}
+    planned = {(j['variant'], j['model'], j['resample']) for stream in ('A', 'B')
+               for j in jobs(stream) if j['private']}
 
     def table(title, entries, models=('mlp',)):
         hdr = ['Option'] + [f'{names[M]} AUC-PR' for M in models] + \
@@ -534,11 +547,14 @@ def report():
             cells = [label]
             for M in models:
                 x = row(v, M, r)
-                cells.append('pending' if x is None else fmt(x.auc_pr, x.auc_pr_sd, x.n))
+                if x is None:
+                    cells.append('pending' if (v, M, r) in planned else '—')
+                else:
+                    cells.append(fmt(x.auc_pr, x.auc_pr_sd, x.n))
             x = row(v, 'mlp', r)
             cells.append('pending' if x is None else fmt(x.auc_roc, x.auc_roc_sd, x.n))
             cells.append('pending' if x is None else f'{x.f1:.3f}')
-            if (v, r) == ('base', 'borderline'):
+            if (v, r) == ('base', 'none'):
                 cells.append('—')
             elif x is None or b is None:
                 cells.append('pending')
@@ -549,11 +565,15 @@ def report():
 
     out = ['# Feedback study — result tables', '',
            'Mean ± standard deviation over seeds 0, 1, 2 (n is shown when fewer than 3 seeds have finished). '
-           'DP-SGD with ε = 0.631 (PRV accountant) unless stated. "Current" = the midpoint pipeline. '
-           'Threshold chosen on calibration data; scored on the hold-out.', '']
+           'Gaussian training with ε recorded in each run. "Current" = the development pipeline. '
+           'Threshold chosen on validation data and scored on the development window. '
+           'The pooled runs seed the random generator for matched utility comparisons. Their accountant values '
+           'describe the training settings, and their reproducible noise streams are unsuitable for a private '
+           'model release. A dash marks combinations outside the experimental design. Timings reflect concurrent CPU workloads. '
+           'AP is average precision as computed by scikit-learn.', '']
 
     lines = ['### Model comparison (current pipeline)', '',
-             '| Model | Parameters | DP AUC-PR | DP AUC-ROC | DP F1 | Non-private AUC-PR | Cost of DP (AUC-PR) | Training time (DP) |',
+             '| Model | Parameters | DP AUC-PR | DP AUC-ROC | DP F1 | Non-private AUC-PR | DP minus non-private AP | Training time (DP) |',
              '|---|---|---|---|---|---|---|---|']
     for M in ('mlp', 'resnet', 'lr'):
         d, nd = row('base', M), row('base', M, priv='non-private')
@@ -568,37 +588,37 @@ def report():
     out.append('\n'.join(lines) + '\n')
 
     out.append(table('Split / sorting (point 4)', [
-        ('Temporal: oldest 90% train, newest 10% test (current)', 'base', 'borderline'),
-        ('Random stratified 10% test', 'split_random', 'borderline'),
-        ('Reversed: newest 90% train, oldest 10% test', 'split_reverse', 'borderline')]))
+        ('Temporal: oldest 90% train, newest 10% test (current)', 'base', 'none'),
+        ('Random stratified 10% test', 'split_random', 'none'),
+        ('Reversed: newest 90% train, oldest 10% test', 'split_reverse', 'none')]))
     out.append(table('Imputation (point 5)', [
-        ('Median + missing indicators (current)', 'base', 'borderline'),
-        ('Mean + missing indicators', 'impute_mean', 'borderline'),
-        ('Median, no missing indicators', 'impute_noflags', 'borderline')]))
+        ('Median + missing indicators (current)', 'base', 'none'),
+        ('Mean + missing indicators', 'impute_mean', 'none'),
+        ('Median, no missing indicators', 'impute_noflags', 'none')]))
     out.append(table('Encoding (points 5 and 7)', [
-        ('Frequency (current)', 'base', 'borderline'),
-        ('Target encoding (reads the labels)', 'encode_target', 'borderline'),
-        ('Label / integer codes', 'encode_label', 'borderline')], models=('mlp', 'lr', 'resnet')))
+        ('Frequency (current)', 'base', 'none'),
+        ('Target encoding (reads the labels)', 'encode_target', 'none'),
+        ('Label / integer codes', 'encode_label', 'none')], models=('mlp', 'lr', 'resnet')))
     out.append(table('Scaling (points 5 and 7)', [
-        ('Yeo-Johnson + standardisation (current)', 'base', 'borderline'),
-        ('Standardisation only', 'scale_std', 'borderline'),
-        ('Min-max', 'scale_minmax', 'borderline')], models=('mlp', 'lr', 'resnet')))
+        ('Yeo-Johnson + standardisation (current)', 'base', 'none'),
+        ('Standardisation only', 'scale_std', 'none'),
+        ('Min-max', 'scale_minmax', 'none')], models=('mlp', 'lr', 'resnet')))
     out.append(table('Dimensionality (points 5 and 7)', [
-        ('PCA 32', 'pca_32', 'borderline'), ('PCA 72 (current)', 'base', 'borderline'),
-        ('PCA 128', 'pca_128', 'borderline'), ('No PCA (480 features)', 'pca_none', 'borderline')],
+        ('PCA 32', 'pca_32', 'none'), ('PCA 72 (current)', 'base', 'none'),
+        ('PCA 128', 'pca_128', 'none'), ('No PCA (480 features)', 'pca_none', 'none')],
         models=('mlp', 'lr', 'resnet')))
     out.append(table('Class balancing (point 5)', [
-        ('None (class weights only)', 'base', 'none'), ('SMOTE', 'base', 'smote'),
-        ('Borderline-SMOTE (current)', 'base', 'borderline'), ('ADASYN', 'base', 'adasyn')]))
+        ('No resampling', 'base', 'none'), ('SMOTE', 'base', 'smote'),
+        ('Borderline-SMOTE', 'base', 'borderline'), ('ADASYN', 'base', 'adasyn')]))
     out.append(table('Combinations (point 6)', [
-        ('Current pipeline', 'base', 'borderline'),
-        ('Naive: mean, no indicators, label codes, min-max, no PCA', 'combo_naive', 'borderline'),
-        ('Standardisation only + no PCA', 'combo_std_nopca', 'borderline')], models=('mlp', 'lr')))
+        ('Current pipeline', 'base', 'none'),
+        ('Naive: mean, no indicators, label codes, min-max, no PCA', 'combo_naive', 'none'),
+        ('Standardisation only + no PCA', 'combo_std_nopca', 'none')], models=('mlp', 'lr')))
 
     lines = ['### Does the model ranking depend on the pipeline? (point 7)', '',
              '| Pipeline | FraudMLP | Logistic Regression | Tabular ResNet | Highest AUC-PR |', '|---|---|---|---|---|']
     for v in ('base', 'pca_32', 'pca_128', 'pca_none', 'scale_std', 'scale_minmax',
-              'encode_label', 'encode_target', 'combo_naive'):
+              'encode_label', 'encode_target', 'combo_std_nopca', 'combo_naive'):
         cells, best = [v], {}
         for M in ('mlp', 'lr', 'resnet'):
             x = row(v, M)
@@ -631,8 +651,7 @@ def report():
     text = '\n'.join(out)
     with open(os.path.join(OUT, 'FEEDBACK_TABLES.md'), 'w', encoding='utf-8') as fh:
         fh.write(text)
-    print(text)
-    print(f'{len(df)} runs compiled')
+    print(f'{len(df)} runs compiled in {os.path.join(OUT, "FEEDBACK_TABLES.md")}')
 
 
 def main():
@@ -648,12 +667,14 @@ def main():
         for name in (a.only or VARIANTS):
             build_variant(name)
             gc.collect()
-        check_base_matches_official()
+
     elif a.cmd == 'floatcheck':
         float_check()
     elif a.cmd == 'train':
         todo = jobs(a.stream)
         LOG(f'stream {a.stream}: {len(todo)} jobs')
+        if a.only:
+            todo = [j for j in todo if j["variant"] in a.only]
         for j in todo:
             run_job(j)
             gc.collect()

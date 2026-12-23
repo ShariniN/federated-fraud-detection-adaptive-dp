@@ -1,0 +1,86 @@
+{
+ "name": "protocol_delta1e-7",
+ "recorded": "2026-12-06T11:10:52",
+ "recorded_before_training": true,
+ "code_sha256": "488628dd02e9dfbde1913b1ede886f9d8418c7e783de4c12850043b45ab8c7a3",
+ "code_files": 55,
+ "folds_sha256": "cfc932094e5b6cf76907c6e225d74185fe03b35f2fcf60bee7f9553688cf8fc0",
+ "data_dir": "data/final/full",
+ "input_dim": 480,
+ "holdout_rows": 59054,
+ "holdout_frauds": 2213,
+ "alert_budget": 1181,
+ "arms": {
+  "baseline_dp_fedavg": "A: uniform clipping, size-weighted FedAvg",
+  "component1_only": "B: adaptive clipping (lambda 0.5, min scale 0.1), size-weighted",
+  "component2_only": "C: uniform clipping, uncertainty-weighted (marginal LAC, eps_u 0.05/round, u_floor 0.05)",
+  "full_system": "D: adaptive clipping (lambda 0.5) + uncertainty weighting (marginal LAC)"
+ },
+ "seeds": [
+  0,
+  1,
+  2
+ ],
+ "rounds": 20,
+ "local_epochs": 1,
+ "batch_size": 1024,
+ "lr": 0.001,
+ "max_grad_norm": 1.0,
+ "target_epsilon": 3.0,
+ "delta": 1e-07,
+ "federated_eval": false,
+ "engine": "Flower 1.30 run_simulation (Ray), 1 client actor",
+ "banks": [
+  {
+   "bank": 0,
+   "train_rows": 11048,
+   "validation_rows": 1637,
+   "q": 0.09090909090909091,
+   "steps": 220,
+   "sigma": 2.646484375,
+   "1/(10n)": 9.051412020275162e-06
+  },
+  {
+   "bank": 1,
+   "train_rows": 43314,
+   "validation_rows": 6074,
+   "q": 0.023255813953488372,
+   "steps": 860,
+   "sigma": 1.474609375,
+   "1/(10n)": 2.308722353049822e-06
+  },
+  {
+   "bank": 2,
+   "train_rows": 29444,
+   "validation_rows": 4226,
+   "q": 0.034482758620689655,
+   "steps": 580,
+   "sigma": 1.728515625,
+   "1/(10n)": 3.396277679663089e-06
+  },
+  {
+   "bank": 3,
+   "train_rows": 10395,
+   "validation_rows": 1504,
+   "q": 0.09090909090909091,
+   "steps": 220,
+   "sigma": 2.646484375,
+   "1/(10n)": 9.62000962000962e-06
+  },
+  {
+   "bank": 4,
+   "train_rows": 277839,
+   "validation_rows": 39708,
+   "q": 0.003676470588235294,
+   "steps": 5440,
+   "sigma": 0.86669921875,
+   "1/(10n)": 3.5992067348356424e-07
+  }
+ ],
+ "confirmatory": {
+  "primary": "full_system vs baseline_dp_fedavg, hold-out AP",
+  "secondary": "component1_only vs baseline_dp_fedavg, hold-out AP",
+  "test": "exact two-sided paired sign-flip over seeds 0-2, Holm over the two",
+  "note": "minimum attainable two-sided p with 3 pairs is 0.25: no result can be significant at 0.05"
+ }
+}

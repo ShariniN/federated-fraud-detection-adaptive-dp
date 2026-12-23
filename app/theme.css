@@ -1,0 +1,58 @@
+/* Federated fraud desk - kept like a ledger.
+   Chrome: statement-paper white, slate ink, ledger-green accent (controls only).
+   Data colours come from the validated chart palette in src/evaluation/style.py. */
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+
+:root {
+  --paper: #f7f8fa;
+  --surface: #fcfcfb;
+  --ink: #1b2433;
+  --ink-2: #5a6372;
+  --muted: #8a919c;
+  --rule: #d9dee4;
+  --ledger: #2f6f5e;
+  --ledger-rule: #cfe0d9;
+  --ledger-wash: #eef5f2;
+}
+
+html, body, [class*="css"], .stMarkdown, .stText, p, li, td, th, label, .stMetric {
+  font-family: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+h1, h2, h3, h4 { font-family: 'IBM Plex Sans Condensed', 'Segoe UI', system-ui, sans-serif; color: var(--ink); letter-spacing: -0.005em; }
+h1 { font-weight: 600; font-size: 2.05rem; line-height: 1.15; margin-bottom: 0.35rem; }
+h2 { font-weight: 600; font-size: 1.45rem; margin-top: 1.6rem; }
+h3 { font-weight: 600; font-size: 1.15rem; margin-top: 1.2rem; }
+.block-container { max-width: 1180px; padding-top: 2.2rem; }
+p, li { line-height: 1.55; }
+.answer { font-size: 1.08rem; color: var(--ink); max-width: 72ch; margin: 0.2rem 0 1.1rem 0; }
+.note { color: var(--ink-2); font-size: 0.92rem; max-width: 80ch; }
+.small { color: var(--ink-2); font-size: 0.85rem; }
+
+/* Stat line: numbers set large, labels underneath in secondary ink. No cards, no shadows. */
+.statline { display: flex; flex-wrap: wrap; gap: 2.4rem; margin: 0.6rem 0 1.4rem 0; }
+.stat .v { font-family: 'IBM Plex Sans Condensed', 'Segoe UI', sans-serif; font-weight: 600; font-size: 1.9rem; color: var(--ink); line-height: 1.1; }
+.stat .l { color: var(--ink-2); font-size: 0.85rem; max-width: 22ch; }
+.stat .d { font-size: 0.85rem; color: var(--ink-2); }
+
+/* The privacy ledger: ruled like accounting paper; the epsilon meter is the one bold element. */
+table.ledger { border-collapse: collapse; width: 100%; margin: 0.4rem 0 0.6rem 0; background: var(--surface); }
+table.ledger th { text-align: left; font-weight: 500; color: var(--ink-2); font-size: 0.85rem; padding: 0.45rem 0.6rem; border-bottom: 2px solid var(--ledger); }
+table.ledger td { padding: 0.55rem 0.6rem; border-bottom: 1px solid var(--ledger-rule); font-size: 0.95rem; color: var(--ink); vertical-align: middle; }
+table.ledger td.num { text-align: right; white-space: nowrap; }
+table.ledger tr:last-child td { border-bottom: 2px solid var(--ledger); }
+table.ledger.findings td { vertical-align: top; line-height: 1.45; font-size: 0.9rem; }
+.bank-dot { display: inline-block; width: 0.7rem; height: 0.7rem; border-radius: 50%; margin-right: 0.45rem; vertical-align: baseline; }
+.meter { position: relative; height: 0.7rem; min-width: 9rem; background: var(--ledger-wash); border-radius: 3px; overflow: hidden; }
+.meter > span { position: absolute; left: 0; top: 0; bottom: 0; background: var(--ledger); border-radius: 3px 0 0 3px; }
+.sizebar { height: 0.55rem; background: #c9d3de; border-radius: 3px; }
+
+/* Decision chips in the transaction triage demo. Status colour always comes with a word. */
+.chip { display: inline-block; padding: 0.25rem 0.7rem; border-radius: 999px; font-weight: 600; font-size: 0.95rem; }
+.chip.approve { background: #e3f3e3; color: #0b5e0b; }
+.chip.block { background: #fbe4e4; color: #9e2424; }
+.chip.review { background: #fff1d6; color: #7a5200; }
+
+div[data-testid="stSidebarNav"] a span { font-family: 'IBM Plex Sans', 'Segoe UI', sans-serif; }
+section[data-testid="stSidebar"] { border-right: 1px solid var(--rule); }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

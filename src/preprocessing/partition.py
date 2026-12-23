@@ -7,7 +7,7 @@ Uses Dir(alpha) to control heterogeneity:
     alpha = 0.1  -> Strongly non-IID (extreme heterogeneity, stress test)
 
 Each client independently splits its local data:
-    70% training | 15% calibration | 15% test
+    70% training | 10% validation | 5% conformal calibration | 15% test (global stratified roles)
 
 WHY NOT INDEPENDENT PER-CLASS DIRICHLET
 ---------------------------------------
@@ -40,10 +40,8 @@ Set `strategy='per_class'` to reproduce the unconstrained textbook behaviour.
 
 STRATIFIED LOCAL SPLITS
 -----------------------
-Each client's train/calibration/test split is stratified by label, so a client
-with few fraud cases cannot end up with a calibration fold containing none.
-The calibration fold selects the decision threshold, which is undefined
-without positives.
+Role assignments are stratified globally and fixed across heterogeneity settings.
+Small banks can have few positives; coverage is evaluated with finite-sample thresholds.
 """
 
 import numpy as np
@@ -192,30 +190,20 @@ def _allocate_per_class(y, n_clients, alpha, rng, floor):
     return [np.array(c, dtype=int) for c in client_indices]
 
 
-def _stratified_split(indices, y, rng, train_frac=0.70, cal_frac=0.15):
-    """Split one client's indices into train/cal/test, stratified by label."""
-    train_idx, cal_idx, test_idx = [], [], []
+def fold_roles(y, random_state=42):
+    """Assign roles once so changing client heterogeneity cannot move test rows into training."""
+    rng = np.random.RandomState(random_state)
+    roles = np.empty(len(y), dtype=np.uint8)
+    for label in np.unique(y):
+        rows = np.flatnonzero(y == label)
+        rng.shuffle(rows)
+        boundaries = np.rint(len(rows) * np.array([0.70, 0.80, 0.85])).astype(int)
+        for role, subset in enumerate(np.split(rows, boundaries)):
+            roles[subset] = role
+    return roles
 
-    for cls in np.unique(y[indices]):
-        cls_idx = indices[y[indices] == cls].copy()
-        rng.shuffle(cls_idx)
-        n = len(cls_idx)
-        n_train = int(round(train_frac * n))
-        n_cal = int(round(cal_frac * n))
-        if n >= 3:
-            n_train = max(1, min(n_train, n - 2))
-            n_cal = max(1, min(n_cal, n - n_train - 1))
-        train_idx.append(cls_idx[:n_train])
-        cal_idx.append(cls_idx[n_train:n_train + n_cal])
-        test_idx.append(cls_idx[n_train + n_cal:])
 
-    def _cat(parts):
-        return np.concatenate(parts) if parts else np.array([], dtype=int)
-
-    train_idx, cal_idx, test_idx = _cat(train_idx), _cat(cal_idx), _cat(test_idx)
-    for arr in (train_idx, cal_idx, test_idx):
-        rng.shuffle(arr)
-    return train_idx, cal_idx, test_idx
+FOLD_NAMES = ('train', 'validation', 'calibration', 'test')
 
 
 def dirichlet_partition(X, y, n_clients, alpha=0.5, random_state=42,
@@ -260,29 +248,25 @@ def dirichlet_partition(X, y, n_clients, alpha=0.5, random_state=42,
 
     global_rate = float(np.mean(y == 1)) * 100
 
+    roles = fold_roles(y, random_state)
+    # Keep seeded bank sizes/prevalences while assigning distinct row identities
+    # independently of the fold permutation.
+    identity_rng = np.random.default_rng(np.random.SeedSequence([random_state, 1]))
+    identity = np.arange(len(y))
+    for label in np.unique(y):
+        rows = np.flatnonzero(y == label)
+        identity[rows] = identity_rng.permutation(rows)
     partitions = []
     for k in range(n_clients):
-        indices = np.asarray(client_indices[k], dtype=int)
+        indices = identity[np.asarray(client_indices[k], dtype=int)]
         rng.shuffle(indices)
-        train_idx, cal_idx, test_idx = _stratified_split(indices, y, rng)
-
+        folds = {name: indices[roles[indices] == role] for role, name in enumerate(FOLD_NAMES)}
         partitions.append({
             'client_id': k,
-            'train': (X[train_idx], y[train_idx]),
-            'calibration': (X[cal_idx], y[cal_idx]),
-            'test': (X[test_idx], y[test_idx]),
-            # Original row indices into the federated pool. Retained so that
-            # membership can be established exactly in the final phase (the
-            # membership inference attack needs to know which real records were
-            # trained on), and so that split disjointness can be asserted on row
-            # identity rather than on feature-vector equality - the pool
-            # contains genuine duplicate transactions.
-            'indices': {
-                'train': train_idx.copy(),
-                'calibration': cal_idx.copy(),
-                'test': test_idx.copy(),
-            },
+            'indices': folds,
+            **{name: (X[rows], y[rows]) for name, rows in folds.items()},
         })
+        train_idx, cal_idx, test_idx = folds['train'], folds['calibration'], folds['test']
 
         if verbose:
             n_fraud = int(np.sum(y[train_idx] == 1))

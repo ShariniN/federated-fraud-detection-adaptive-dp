@@ -18,7 +18,7 @@ import numpy as np
 import torch
 from opacus.accountants import RDPAccountant
 
-from _common import Logger, save_json, load_json, mean_sd, write_markdown_table, RESULTS_ROOT
+from _common import Logger, save_json, load_json, mean_sd, write_markdown_table, RESULTS_ROOT, selected
 from src.utils import set_seed, load_partitions, load_holdout, pooled, torch_generator
 from src.models.mlp import FraudMLP
 from src.training import train_epochs
@@ -29,14 +29,14 @@ from src.evaluation.plots import plot_per_bank, plot_bars
 OUT = os.path.join(RESULTS_ROOT, 'baselines')
 
 
-def train_one(X, y, *, epochs, batch, lr, epsilon=None, delta=1e-5, seed=0, device='cpu'):
+def train_one(X, y, *, epochs, batch, lr, epsilon=None, delta=1e-5, seed=0, device='cpu', max_grad_norm=1.0):
     set_seed(seed)
     model = FraudMLP(input_dim=X.shape[1])
     acc, sigma = None, None
     if epsilon is not None:
         acc = RDPAccountant()
         sigma = calibrate_sigma(epsilon, delta, len(y), batch, epochs)
-    stats = train_epochs(model, X, y, epochs=epochs, batch_size=batch, lr=lr, sigma=sigma,
+    stats = train_epochs(model, X, y, epochs=epochs, batch_size=batch, lr=lr, sigma=sigma, max_grad_norm=max_grad_norm,
                          accountant=acc, generator=torch_generator(seed), device=device)
     eps = float(acc.get_epsilon(delta=delta)) if acc is not None else float('inf')
     return model, sigma, eps, stats
@@ -52,14 +52,17 @@ def main():
     ap.add_argument('--target-epsilon', type=float, default=3.0, help='epsilon for the local-only DP arm')
     ap.add_argument('--delta', type=float, default=1e-5)
     ap.add_argument('--skip-local', action='store_true')
+    ap.add_argument('--max-grad-norm', type=float, default=selected('max_grad_norm', 1.0),
+                    help='clipping bound (default: the value selected for the federated benchmark)')
     args = ap.parse_args()
+    torch.set_num_threads(2)
     os.makedirs(os.path.join(OUT, 'models'), exist_ok=True)
     log = Logger(os.path.join(OUT, 'baselines.log'))
 
     parts = load_partitions()
     X_ho, y_ho = load_holdout()
     X_tr, y_tr = pooled(parts, 'train')
-    X_cal, y_cal = pooled(parts, 'calibration')
+    X_cal, y_cal = pooled(parts, 'validation')
     log(f'pooled train {len(y_tr):,} rows ({y_tr.mean():.2%} fraud), hold-out {len(y_ho):,}')
 
     results_path = os.path.join(OUT, 'baselines.json')
@@ -74,11 +77,13 @@ def main():
                 log(f'{arm} seed {s} exists - skipped'); continue
             t0 = time.time()
             model, sigma, eps_spent, stats = train_one(X_tr, y_tr, epochs=args.epochs, batch=args.batch, lr=args.lr,
-                                                       epsilon=eps, delta=args.delta, seed=s)
+                                                       epsilon=eps, delta=args.delta, seed=s,
+                                                       max_grad_norm=args.max_grad_norm)
             m = evaluate_model(model, X_ho, y_ho, X_cal, y_cal)
-            per_bank = [evaluate_model(model, p['test'][0], p['test'][1], p['calibration'][0], p['calibration'][1])['auc_pr']
+            per_bank = [evaluate_model(model, p['test'][0], p['test'][1], p['validation'][0], p['validation'][1])['auc_pr']
                         for p in parts]
             rec = {'arm': arm, 'seed': s, 'target_epsilon': eps, 'epsilon': eps_spent, 'sigma': sigma,
+                   'max_grad_norm': args.max_grad_norm, 'input_dim': int(X_tr.shape[1]),
                    'epochs': args.epochs, 'batch': args.batch, 'n_train': int(len(y_tr)), **m,
                    'per_bank_auc_pr': per_bank, 'seconds': time.time() - t0}
             results['centralised'].append(rec)
@@ -101,9 +106,10 @@ def main():
                     t0 = time.time()
                     model, sigma, eps_spent, stats = train_one(
                         Xc, yc, epochs=args.epochs, batch=args.batch, lr=args.lr,
-                        epsilon=args.target_epsilon if private else None, delta=args.delta, seed=s)
-                    m_local = evaluate_model(model, p['test'][0], p['test'][1], p['calibration'][0], p['calibration'][1])
-                    m_glob = evaluate_model(model, X_ho, y_ho, p['calibration'][0], p['calibration'][1])
+                        epsilon=args.target_epsilon if private else None, delta=args.delta, seed=s,
+                        max_grad_norm=args.max_grad_norm)
+                    m_local = evaluate_model(model, p['test'][0], p['test'][1], p['validation'][0], p['validation'][1])
+                    m_glob = evaluate_model(model, X_ho, y_ho, p['validation'][0], p['validation'][1])
                     rec = {'arm': arm, 'client': cid, 'seed': s, 'n_train': int(len(yc)), 'fraud_train': int(yc.sum()),
                            'epsilon': eps_spent, 'sigma': sigma,
                            'local_test': m_local, 'holdout': m_glob, 'seconds': time.time() - t0}

@@ -1,0 +1,55 @@
+========================================================================
+  PIPELINE VALIDATION
+========================================================================
+
+-- Shape and dtype --
+  [PASS] hold-out feature dimension is 72  (got 72)
+  [PASS] hold-out features are float32  (float32)
+  [PASS] all clients share the hold-out feature schema  (client dims [72])
+
+-- Numerical health --
+  [PASS] no NaN in hold-out features
+  [PASS] no Inf in hold-out features
+  [PASS] no NaN/Inf in any client training fold  (offenders [])
+
+-- Split disjointness (per client, by row identity) --
+  [PASS] partitions carry original row indices
+  [PASS] client 0: all four folds disjoint
+  [PASS] client 1: all four folds disjoint
+  [PASS] client 2: all four folds disjoint
+  [PASS] client 3: all four folds disjoint
+  [PASS] client 4: all four folds disjoint
+  [PASS] every earlier row assigned exactly once
+  [PASS] transform fit used exactly training rows
+  [PASS] held-out period follows training period  ([13990904, 13990941])
+
+-- Class balance discipline --
+  [PASS] client 0: training fold not pre-resampled  (train 2.32% vs cal 1.77% (ratio 1.31x))
+  [PASS] client 1: training fold not pre-resampled  (train 14.61% vs cal 15.24% (ratio 0.96x))
+  [PASS] client 2: training fold not pre-resampled  (train 1.61% vs cal 1.25% (ratio 1.29x))
+  [PASS] client 3: training fold not pre-resampled  (train 0.73% vs cal 0.79% (ratio 0.93x))
+  [PASS] client 4: training fold not pre-resampled  (train 2.08% vs cal 2.01% (ratio 1.04x))
+
+-- Minority floor --
+  [PASS] client 0: >= 25 fraud in training fold  (256 fraud)
+  [PASS] client 1: >= 25 fraud in training fold  (6329 fraud)
+  [PASS] client 2: >= 25 fraud in training fold  (473 fraud)
+  [PASS] client 3: >= 25 fraud in training fold  (76 fraud)
+  [PASS] client 4: >= 25 fraud in training fold  (5781 fraud)
+
+-- Calibration folds usable for threshold selection --
+  [PASS] client 0: calibration fold contains fraud  (14 fraud)
+  [PASS] client 1: calibration fold contains fraud  (479 fraud)
+  [PASS] client 2: calibration fold contains fraud  (26 fraud)
+  [PASS] client 3: calibration fold contains fraud  (6 fraud)
+  [PASS] client 4: calibration fold contains fraud  (397 fraud)
+  [PASS] pooled calibration fold has enough positives to fit a threshold  (922 fraud)
+
+-- Dataset scale --
+  [PASS] full dataset used (pooled train > 300k rows)  (372,040 rows)
+  [PASS] pooled training fraud rate is realistic (2-6%)  (3.47% (12,915 fraud))
+  [PASS] hold-out is roughly 10% of the dataset  (59,054 hold-out rows)
+
+========================================================================
+  34/34 checks passed
+========================================================================
