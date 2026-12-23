@@ -65,3 +65,11 @@ descriptive and cannot fail.
 - **What it protects.** Secure aggregation protects bank-level information that record-level DP
   does not cover, such as one bank's update revealing its fraud mix. It does not change ε.
 - **A research implementation**, without the engineering a deployment would need.
+
+## Erratum, added after the runs (23 Dec 2026)
+
+The "Data never used" row above overstates the case. The hold-out loader was never called, and no
+model was scored on test or calibration rows. However, the bank loader reads the label files of
+all four folds into memory and memory-maps their features, so test and calibration labels were
+loaded, although nothing used them. A per-bank field `secagg-clipped` (a count of clipped values,
+0 throughout) is also sent in clear; the limits section omitted it.

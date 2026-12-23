@@ -240,7 +240,7 @@ Its assumptions:
 - every bank answers every round;
 - one bank's update stays hidden against the server colluding with up to three of the other four
   banks;
-- accounting metadata is still sent in clear;
+- accounting metadata, and the count of clipped values, are still sent in clear;
 - size-weighted averaging only.
 
 Outside every guarantee:

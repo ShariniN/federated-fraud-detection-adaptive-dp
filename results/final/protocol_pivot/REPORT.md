@@ -142,7 +142,9 @@ The verification checked, for every run:
   written rule.
 - **The earlier protocol now needs its archived code.** `experiments/run_queue.py` changed for
   this study, so the code hash is now `53aecfbb…`. To re-verify the earlier protocol, restore
-  `../protocol_delta1e-7/training_code_488628dd.zip` first.
+  `../protocol_delta1e-7/training_code_488628dd.zip` first. The code of this study (hash `53aecfbb…`,
+  also used by the federation-benefit and personalisation protocols) is archived here as
+  `training_code_53aecfbb.zip`; `src/` changed again on 23 Dec 2026 for secure aggregation.
 - **Nothing more will be run against this hold-out.** Any new attempt needs data this project
   has not used.
 

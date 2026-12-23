@@ -1,7 +1,7 @@
 """Secure aggregation for the federation: the server learns only the size-weighted sum of the banks' updates.
 
-A simplified form of pairwise-masking secure aggregation (Bonawitz et al., CCS 2017), without the
-dropout-recovery part:
+A simplified form of pairwise-masking secure aggregation (Bonawitz et al., arXiv:1611.04482), without
+the dropout-recovery part:
 
 1. Key setup, once per run. Each bank generates an X25519 key pair and sends its public key; the
    server relays every public key to every bank. Each pair of banks (i, j) derives the same shared
@@ -24,7 +24,8 @@ What it protects, and under which assumptions (also stated in the experiment pro
   fails loudly (the strategy already requires all banks).
 - Public keys are relayed by the server without authentication. A malicious server could
   substitute keys and read updates; a deployment would need authenticated keys.
-- Accounting metadata (n, sigma, sampling rate, steps, epsilon, wall time) still travels in clear.
+- Accounting metadata (n, sigma, sampling rate, steps, epsilon, wall time) and the count of clipped
+  values still travel in clear.
 - Differential privacy is unchanged: each bank adds its DP-SGD noise locally before masking, so
   the per-bank (epsilon, delta) for training rows is the same as without secure aggregation.
 - Only size-weighted averaging is supported. Median, trimmed mean and uncertainty weighting need

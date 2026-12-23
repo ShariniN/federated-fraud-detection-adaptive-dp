@@ -62,21 +62,34 @@ secure aggregation could lower accuracy.
   the rerun ran alone, so the per-round times (plain 20.4 s, secure 18.2 s) reflect machine load,
   not secure aggregation. In isolation, masking and summing five uploads of this model takes
   about 0.05 s (`F-0012`, unit tests).
+- **A comment changed after the runs.** The module's docstring was corrected (citation and the
+  clear-text field) after the runs; no executable line changed. The training-code hash recorded in
+  `protocol.json` is the one the runs used.
 - **Audit files** (each bank's unmasked scaled update) were written only for this verification,
   into each bank's own diagnostics folder. A deployment would not write them.
-- **Data used.** Each bank's training fold and the pooled validation folds. The chronological
-  hold-out was never loaded and no test or calibration fold was read: every summary records
-  `holdout_scored: false`, and no run wrote `holdout.json` or `local_eval.json`.
+- **Data used.** Models were trained on each bank's training fold and monitored on the pooled
+  validation folds. The hold-out loader was never called. No model was scored on any test or
+  calibration row: every summary records `holdout_scored: false`, and no run wrote `holdout.json`
+  or `local_eval.json`. The bank loader still reads the label files of all four folds into memory
+  and memory-maps their features; the test and calibration labels were loaded but never used.
+- **One new field in clear.** Each bank also reports `secagg-clipped`, the number of its values
+  that fell outside the clipping range. It depends on the update. It was 0 in every round, and it
+  belongs with the other clear-text metadata.
 
 ## Limits
+
+- **Not a new protocol.** It integrates and verifies pairwise-masking secure aggregation, after
+  Bonawitz et al. (arXiv:1611.04482), in a DP federated fraud system on Flower's Message API.
+  Flower's own version targets the older API and draws its masks from a non-cryptographic
+  generator.
 
 - **Honest-but-curious server and banks.** Public keys are relayed without authentication, so a
   malicious server could substitute keys and read updates.
 - **No dropout recovery.** Every bank must answer every round, or the round fails.
 - **Collusion.** One bank's update stays hidden from the server colluding with up to three of the
   other four banks. With all four, it follows from the sum.
-- **Metadata in clear.** Training-row counts, σ, sampling rate, steps, ε and wall time are still
-  sent unprotected.
+- **Metadata in clear.** Training-row counts, σ, sampling rate, steps, ε, wall time and the
+  clipped-value count are still sent unprotected.
 - **Size-weighted averaging only.** Uncertainty weighting, median and trimmed mean need each
   bank's update or statistic and are refused.
 - **ε is unchanged.** A smaller privacy budget through distributed noise, which secure aggregation
