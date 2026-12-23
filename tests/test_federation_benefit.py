@@ -62,7 +62,7 @@ class FederationBenefitPipeline(unittest.TestCase):
             try:
                 fb.DATA, fb.OUT = data, out
                 fb.SEL_SEEDS, fb.CONF_SEEDS, fb.SWEEP_SIZES, fb.N_BOOT = (0,), (3, 4, 5), (300,), 20
-                fb.NP_MLP_GRID = [dict(kind='np_mlp', batch=256, lr=3e-3, wd=0.0, cw=True)]
+                fb.NP_MLP_GRID = []          # the local arm is the tree model, as selected in the real run
                 fb.NP_TREE_GRID = [dict(kind='np_tree', lr=0.1, leaves=31)]
                 fb.DP_GRID = [fb.DP_SAME, dict(kind='dp', model='lr', batch=256, epochs=5, lr=3e-3)]
                 fb.FOLD_HASH = folds_fingerprint(data)
@@ -89,6 +89,27 @@ class FederationBenefitPipeline(unittest.TestCase):
                 self.assertEqual(len(R['H2_fed_vs_local_np']['per_seed']), 3)
                 self.assertIn('customer_key_subset', R['secondary'])
                 self.assertTrue(os.path.exists(os.path.join(out, 'RESULTS.md')))
+                # the personalisation protocol runs on top of the same stored scores
+                import personalisation as pz
+                keep = {k: getattr(pz, k) for k in ('OUT', 'PREV', 'SEEDS', 'TREE', 'N_BOOT')}
+                try:
+                    pz.OUT, pz.PREV = os.path.join(tmp, 'out2'), os.path.join(out, 'confirmation')
+                    pz.SEEDS, pz.TREE, pz.N_BOOT = (3, 4, 5), fb.NP_TREE_GRID[0], 10
+                    pz.fit(A)
+                    with self.assertRaises(SystemExit) as cm:
+                        pz.verify(A)
+                    self.assertEqual(cm.exception.code, 0, json.load(open(os.path.join(pz.OUT, 'VERIFICATION.json')))['failed'])
+                    pz.analyse(A)
+                    R2 = json.load(open(os.path.join(pz.OUT, 'results.json')))
+                    prim = R2['primary_personalised_vs_better_of_two_banks_0_2']
+                    self.assertEqual(len(prim['per_seed']), 3)
+                    self.assertLessEqual(prim['bootstrap_ci95'][0], prim['bootstrap_ci95'][1])
+                    self.assertEqual(sum(R2['chosen_counts']['0'].values()), 3)
+                    self.assertIn('finetune', R2['descriptive']['mean_ap'])
+                    self.assertLessEqual(R2['descriptive']['share_more_than_0.01_below_local'], 1.0)
+                finally:
+                    for k, v in keep.items():
+                        setattr(pz, k, v)
             finally:
                 for k, v in old.items():
                     setattr(fb, k, v)
