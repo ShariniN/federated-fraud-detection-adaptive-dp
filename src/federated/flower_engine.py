@@ -32,6 +32,7 @@ Two ways to run it:
 """
 
 import logging
+import hmac
 import os
 import sys
 import time
@@ -131,7 +132,14 @@ def _secure_upload(c, context, pid, n, arrays, rt):
     vec, _ = sa.flatten(arrays)
     scaled = vec * (float(n) / float(c['secagg.n_total']))
     codes, clipped = sa.encode(scaled, clip=float(c['secagg.clip']), level_bits=int(c['secagg.level_bits']))
-    masked = sa.mask(codes, pid, keys, context.state['secagg']['private'], c['secagg.nonce'], rt['server_round'])
+    st = dict(context.state['secagg'])
+    if c.get('secagg.kem', 'x25519') == 'hybrid':
+        secrets = {j: st.get(f'pair.{j}') for j in keys if j != pid}
+        if any(v is None for v in secrets.values()):
+            raise RuntimeError(f'bank {pid}: hybrid key setup did not complete for every pair')
+        masked = sa.mask_with_secrets(codes, pid, secrets, c['secagg.nonce'], rt['server_round'], n_banks=len(keys))
+    else:
+        masked = sa.mask(codes, pid, keys, st['private'], c['secagg.nonce'], rt['server_round'])
     if int(c.get('secagg.audit', 0)) and rt['diag_dir']:
         d = os.path.join(rt['diag_dir'], 'secagg_audit')
         os.makedirs(d, exist_ok=True)
@@ -140,17 +148,54 @@ def _secure_upload(c, context, pid, n, arrays, rt):
 
 
 def client_query(msg: Message, context: Context) -> Message:
-    """Secure-aggregation key setup: make an X25519 key pair, keep the private key in this node's state,
-    reply with the public key and the bank's training-row count (already public accounting metadata)."""
+    """Secure-aggregation key setup. Private keys and pair secrets stay in this node's state.
+
+    'secagg-setup': make an X25519 key pair (and, with kem='hybrid', an ML-KEM-768 key pair); reply with the
+        public key(s) and the bank's training-row count (already public accounting metadata).
+    'secagg-encap' (hybrid): for every bank j above this one, encapsulate to j's ML-KEM key, keep the hybrid
+        pair secret, reply with the ciphertext and a key-confirmation tag.
+    'secagg-decap' (hybrid): decapsulate each ciphertext from a bank below this one, keep the hybrid pair
+        secret, reply with a key-confirmation tag."""
     c = dict(msg.content['config'])
-    if c.get('action') != 'secagg-setup':
-        raise ValueError(f"unknown query action {c.get('action')!r}")
+    action = c.get('action')
     pid = int(context.node_config['partition-id'])
-    private, public = sa.new_keypair()
-    context.state['secagg'] = ConfigRecord({'private': private})
-    n = int(len(_bank(c['data_dir'], pid)['train'][1]))
-    return Message(content=RecordDict({'config': ConfigRecord({'partition-id': pid, 'public-key': public, 'n-train': n})}),
-                   reply_to=msg)
+    if action == 'secagg-setup':
+        private, public = sa.new_keypair()
+        state, out = {'private': private}, {'partition-id': pid, 'public-key': public}
+        if c.get('kem', 'x25519') == 'hybrid':
+            dk, ek = sa.new_kem_keypair()
+            state.update({'kem-private': dk, 'public': public})
+            out['kem-public'] = ek
+        context.state['secagg'] = ConfigRecord(state)
+        out['n-train'] = int(len(_bank(c['data_dir'], pid)['train'][1]))
+        return Message(content=RecordDict({'config': ConfigRecord(out)}), reply_to=msg)
+    if action not in ('secagg-encap', 'secagg-decap'):
+        raise ValueError(f"unknown query action {action!r}")
+    if 'secagg' not in context.state or 'kem-private' not in dict(context.state['secagg']):
+        raise RuntimeError(f'bank {pid}: hybrid key exchange before key setup')
+    st = dict(context.state['secagg'])
+    pubs = {int(k[4:]): v for k, v in c.items() if k.startswith('pub.')}
+    eks = {int(k[3:]): v for k, v in c.items() if k.startswith('ek.')}
+    out = {'partition-id': pid}
+    if action == 'secagg-encap':
+        for j in sorted(pubs):
+            if j <= pid:
+                continue
+            kem_secret, ct = sa.encapsulate(eks[j])
+            secret = sa.hybrid_secret(kem_secret, st['private'], pubs[j], pid, j, st['public'], pubs[j], eks[j], ct)
+            st[f'pair.{j}'] = secret
+            out[f'ct.{j}'], out[f'tag.{j}'] = ct, sa.confirmation_tag(secret, pid, j)
+    else:
+        for k, ct in c.items():
+            if not k.startswith('ct.'):
+                continue
+            i = int(k[3:])
+            kem_secret = sa.decapsulate(st['kem-private'], ct)
+            secret = sa.hybrid_secret(kem_secret, st['private'], pubs[i], i, pid, pubs[i], st['public'], eks[pid], ct)
+            st[f'pair.{i}'] = secret
+            out[f'tag.{i}'] = sa.confirmation_tag(secret, i, pid)
+    context.state['secagg'] = ConfigRecord(st)
+    return Message(content=RecordDict({'config': ConfigRecord(out)}), reply_to=msg)
 
 
 def client_evaluate(msg: Message, context: Context) -> Message:
@@ -208,10 +253,12 @@ class FraudStrategy(FedAvg):
                            'trim_ratio': fl['trim_ratio']}
         self.ema = EMATracker()
         self.round_train, self.round_fed_eval, self.t_round = {}, [], time.time()
-        self.secagg, self.shapes = None, None
+        self.secagg, self.shapes, self.key_setup_info = None, None, None
 
-    def enable_secure_aggregation(self, public_keys, n_train, audit_dir=None):
+    def enable_secure_aggregation(self, public_keys, n_train, audit_dir=None, kem='x25519'):
         """Switch to secure aggregation: the server will receive only masked uploads."""
+        if kem not in sa.KEMS:
+            raise ValueError(f'unknown key agreement {kem!r}; expected one of {sa.KEMS}')
         if self.rule != 'size' or self.eps_u > 0:
             raise ValueError('secure aggregation supports size-weighted averaging only (no uncertainty weighting, '
                              'median or trimmed mean: those need each bank\'s update or statistic)')
@@ -223,7 +270,7 @@ class FraudStrategy(FedAvg):
         self.secagg = {'n_train': dict(n_train), 'n_total': int(sum(n_train.values())), 'audit_dir': audit_dir}
         self.payload.update({'secagg.on': 1, 'secagg.nonce': nonce, 'secagg.n_total': self.secagg['n_total'],
                              'secagg.clip': float(sa.CLIP), 'secagg.level_bits': int(sa.LEVEL_BITS),
-                             'secagg.audit': int(audit_dir is not None)})
+                             'secagg.audit': int(audit_dir is not None), 'secagg.kem': kem})
         for pid, pub in public_keys.items():
             self.payload[f'secagg.pub.{pid}'] = pub
 
@@ -290,25 +337,76 @@ class FraudStrategy(FedAvg):
         return MetricRecord({'auc-pr': float(np.dot(w, [r['auc-pr'] for r in rows]) / w.sum())})
 
 
-def secure_key_setup(grid: Grid, strategy, n, data_dir, timeout=600):
-    """One query round: every bank makes a key pair and returns its public key; the server keeps the relay."""
+def hybrid_key_exchange(send, public_keys, kem_keys):
+    """Rounds 2 and 3 of hybrid key setup, and the key-confirmation check.
+
+    send({bank id: config dict}) -> {bank id: reply config dict}. Raises RuntimeError if any pair is missing or
+    the two confirmation tags of a pair differ (a corrupted or substituted ciphertext). Returns traffic counts."""
+    base = {f'pub.{k}': v for k, v in public_keys.items()}
+    base.update({f'ek.{k}': v for k, v in kem_keys.items()})
+    banks = sorted(public_keys)
+    r2 = send({k: dict(base, action='secagg-encap') for k in banks})
+    cts, tags = {}, {}
+    for i, c in r2.items():
+        for key, v in c.items():
+            if key.startswith('ct.'):
+                cts[(i, int(key[3:]))] = v
+            elif key.startswith('tag.'):
+                tags[(i, int(key[4:]))] = v
+    pairs = [(i, j) for i in banks for j in banks if i < j]
+    if sorted(cts) != pairs:
+        raise RuntimeError(f'hybrid key setup: ciphertexts for {sorted(cts)}, expected {pairs}')
+    r3 = send({j: dict(base, action='secagg-decap', **{f'ct.{i}': cts[(i, j)] for i in banks if i < j}) for j in banks})
+    confirmed = 0
+    for j, c in r3.items():
+        for key, v in c.items():
+            if key.startswith('tag.'):
+                i = int(key[4:])
+                if not hmac.compare_digest(bytes(v), bytes(tags[(i, j)])):
+                    raise RuntimeError(f'hybrid key setup: key confirmation failed for banks {i} and {j}')
+                confirmed += 1
+    if confirmed != len(pairs):
+        raise RuntimeError(f'hybrid key setup: {confirmed} of {len(pairs)} pairs confirmed')
+    return {'pairs_confirmed': confirmed, 'kem_public_key_bytes': int(sum(len(v) for v in kem_keys.values())),
+            'ciphertext_bytes': int(sum(len(v) for v in cts.values())),
+            'confirmation_tag_bytes': int(2 * sum(len(v) for v in tags.values()))}
+
+
+def secure_key_setup(grid: Grid, strategy, n, data_dir, timeout=600, kem='x25519'):
+    """Key setup. X25519: one query round, every bank returns its public key and the server keeps the relay.
+    Hybrid: that round also collects ML-KEM keys, then hybrid_key_exchange runs rounds 2 and 3."""
     t0 = time.time()
     node_ids = list(grid.get_node_ids())
     while len(node_ids) < n and time.time() - t0 < timeout:
         time.sleep(1)
         node_ids = list(grid.get_node_ids())
-    msgs = [Message(content=RecordDict({'config': ConfigRecord({'action': 'secagg-setup', 'data_dir': data_dir})}),
-                    dst_node_id=nid, message_type='query') for nid in node_ids]
-    replies = list(grid.send_and_receive(msgs, timeout=timeout))
-    bad = [r for r in replies if r.has_error()]
-    if bad or len(replies) != n:
-        raise RuntimeError(f'secure key setup: {len(replies)} replies, {len(bad)} errors '
-                           f'({"; ".join(str(r.error.reason) for r in bad)})')
-    pubs, ns = {}, {}
+    def ask(configs_by_node):
+        msgs = [Message(content=RecordDict({'config': ConfigRecord(cfg_)}), dst_node_id=nid, message_type='query')
+                for nid, cfg_ in configs_by_node.items()]
+        replies = list(grid.send_and_receive(msgs, timeout=timeout))
+        bad = [r for r in replies if r.has_error()]
+        if bad or len(replies) != len(msgs):
+            raise RuntimeError(f'secure key setup: {len(replies)} replies, {len(bad)} errors '
+                               f'({"; ".join(str(r.error.reason) for r in bad)})')
+        return replies
+
+    replies = ask({nid: {'action': 'secagg-setup', 'data_dir': data_dir, 'kem': kem} for nid in node_ids})
+    if len(replies) != n:
+        raise RuntimeError(f'secure key setup: {len(replies)} replies, expected {n}')
+    pubs, ns, eks, node_of = {}, {}, {}, {}
     for r in replies:
         c = dict(r.content['config'])
-        pubs[int(c['partition-id'])] = c['public-key']
-        ns[int(c['partition-id'])] = int(c['n-train'])
+        pid = int(c['partition-id'])
+        pubs[pid], ns[pid], node_of[pid] = c['public-key'], int(c['n-train']), r.metadata.src_node_id
+        if kem == 'hybrid':
+            eks[pid] = c['kem-public']
+    info = {'kem': kem, 'x25519_public_key_bytes': int(sum(len(v) for v in pubs.values()))}
+    if kem == 'hybrid':
+        def send(by_bank):
+            out = ask({node_of[pid]: cfg_ for pid, cfg_ in by_bank.items()})
+            return {int(dict(r.content['config'])['partition-id']): dict(r.content['config']) for r in out}
+        info.update(hybrid_key_exchange(send, pubs, eks))
+    strategy.key_setup_info = info
     return pubs, ns, time.time() - t0
 
 
@@ -316,7 +414,8 @@ def run_server(grid: Grid, cfg, seed, run_dir, threads=1, log=print, federated_e
                secure_agg=False, audit=False, score_holdout=True):
     """ServerApp body: drive the strategy, record history, write the final artefacts.
 
-    secure_agg: aggregate with pairwise-masked uploads (src/federated/secure_aggregation.py).
+    secure_agg: aggregate with pairwise-masked uploads (src/federated/secure_aggregation.py). True uses X25519
+           key agreement; 'hybrid' adds ML-KEM-768 (post-quantum) with key confirmation.
     audit: with secure_agg, banks keep their unmasked scaled update in their own diagnostics folder and the
            server stores its decoded aggregate, so the two can be compared offline.
     score_holdout=False: never load or score the chronological hold-out, and score no bank's test fold;
@@ -334,11 +433,12 @@ def run_server(grid: Grid, cfg, seed, run_dir, threads=1, log=print, federated_e
                    'api': 'Message API (ServerApp/ClientApp, flwr.serverapp.strategy.FedAvg subclass)'}
     t_start = time.time()
     if secure_agg:
-        pubs, ns, setup_s = secure_key_setup(grid, strategy, int(fl['n_clients']), strategy.payload['data_dir'])
-        strategy.enable_secure_aggregation(pubs, ns, os.path.join(run_dir, 'secagg_audit') if audit else None)
+        kem = 'hybrid' if secure_agg == 'hybrid' else 'x25519'
+        pubs, ns, setup_s = secure_key_setup(grid, strategy, int(fl['n_clients']), strategy.payload['data_dir'], kem=kem)
+        strategy.enable_secure_aggregation(pubs, ns, os.path.join(run_dir, 'secagg_audit') if audit else None, kem=kem)
         engine_info['secure_aggregation'] = {'enabled': True, 'key_setup_seconds': setup_s, 'clip': sa.CLIP,
                                              'level_bits': sa.LEVEL_BITS, 'modulus_bits': sa.MOD_BITS,
-                                             'audit': bool(audit)}
+                                             'audit': bool(audit), 'key_setup': strategy.key_setup_info}
         log(f"[{cfg['name']} seed {seed}] secure aggregation: keys exchanged with {len(pubs)} banks in {setup_s:.1f}s")
     log(f"[{cfg['name']} seed {seed}] Flower {flwr.__version__}: {fl['n_clients']} SuperNodes, {fl['n_rounds']} rounds, "
         f"rule={fl['weighting']} lambda={cfg['dp']['lambda_adapt']} model={cfg.get('model', 'fraud_mlp')} "

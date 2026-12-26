@@ -21,3 +21,9 @@ Recorded as they happen. None involves the test window.
    that privacy is free or that FedBin beats a non-private binned model. Hypothesis (untested):
    per-sample clipping caps the influence of high-error rows and acts as regularisation. Nothing
    was re-run or re-scored on the test window.
+3. **26 Dec 2026, after the analysis: later code changes.** The results were produced at project
+   commit `96bbef3`. On 26 Dec, after the analysis, `src/federated/secure_aggregation.py` and
+   `src/federated/flower_engine.py` gained an optional post-quantum key agreement
+   (`../protocol_pq_secure_aggregation`). The default path is unchanged and tested, but the
+   training-code hash changes, so re-running `verify` now fails its "training code unchanged"
+   check by design. The `VERIFICATION.json` written before the analysis is the record.

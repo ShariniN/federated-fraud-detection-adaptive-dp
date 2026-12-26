@@ -30,7 +30,23 @@ What it protects, and under which assumptions (also stated in the experiment pro
   the per-bank (epsilon, delta) for training rows is the same as without secure aggregation.
 - Only size-weighted averaging is supported. Median, trimmed mean and uncertainty weighting need
   each bank's update or statistic and cannot run under this protocol.
+
+Hybrid post-quantum key agreement (optional, kem='hybrid'; results/final/protocol_pq_secure_aggregation):
+- X25519 alone would fall to a large quantum computer (Shor), so a recording of today's public keys and
+  masked uploads could later be unmasked ("harvest now, decrypt later").
+- In hybrid mode each pair also runs ML-KEM-768 (FIPS 203): bank i encapsulates to bank j, bank j
+  decapsulates. The pair secret is HKDF-SHA256 over (ML-KEM secret || X25519 secret) with the label
+  'fyp-secagg-v2-hybrid' and a hash of the transcript (both X25519 public keys, the receiver's ML-KEM
+  key, the ciphertext), following the TLS hybrid design (RFC 10024 section 4.3). It stays secret if
+  either primitive holds. It is not X-Wing.
+- ML-KEM rejects a bad ciphertext implicitly (a different key, no error), so both sides return a key
+  confirmation tag and the server stops if the tags of a pair differ.
+- ML-KEM comes from kyber-py, a pure-Python research implementation that is NOT constant-time. It uses
+  os.urandom; nothing here seeds it.
 """
+import hashlib
+import hmac
+
 import numpy as np
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
@@ -59,6 +75,52 @@ def shared_secret(private_bytes, peer_public_bytes):
     """The Diffie-Hellman secret that banks i and j both derive."""
     sk = X25519PrivateKey.from_private_bytes(private_bytes)
     return sk.exchange(X25519PublicKey.from_public_bytes(peer_public_bytes))
+
+
+KEMS = ('x25519', 'hybrid')
+HYBRID_LABEL = b'fyp-secagg-v2-hybrid'
+CONFIRM_LABEL = b'fyp-secagg-confirm-v1'
+
+
+def _ml_kem():
+    from kyber_py.ml_kem import ML_KEM_768        # FIPS 203 ML-KEM-768; imported only when hybrid mode is used
+    return ML_KEM_768
+
+
+def new_kem_keypair():
+    """(decapsulation key, encapsulation key) for ML-KEM-768: 2,400 and 1,184 bytes."""
+    ek, dk = _ml_kem().keygen()
+    return dk, ek
+
+
+def encapsulate(encapsulation_key):
+    """(32-byte KEM secret, 1,088-byte ciphertext) for the holder of `encapsulation_key`."""
+    secret, ciphertext = _ml_kem().encaps(encapsulation_key)
+    return secret, ciphertext
+
+
+def decapsulate(decapsulation_key, ciphertext):
+    """The KEM secret. A corrupted ciphertext gives a different secret, not an error (implicit rejection)."""
+    return _ml_kem().decaps(decapsulation_key, ciphertext)
+
+
+def hybrid_secret(kem_secret, x_private_bytes, x_peer_public_bytes, a, b, x_public_a, x_public_b,
+                  receiver_encapsulation_key, ciphertext):
+    """The pair secret in hybrid mode. (a, b) are the two banks; x_public_a/b their X25519 public keys.
+    Both banks compute the same value; it stays secret if either ML-KEM-768 or X25519 is unbroken."""
+    lo, hi = (a, x_public_a), (b, x_public_b)
+    if a > b:
+        lo, hi = hi, lo
+    transcript = hashlib.sha256(b'|'.join([str(lo[0]).encode(), str(hi[0]).encode(), bytes(lo[1]), bytes(hi[1]),
+                                           bytes(receiver_encapsulation_key), bytes(ciphertext)])).digest()
+    ikm = bytes(kem_secret) + shared_secret(x_private_bytes, x_peer_public_bytes)
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=None, info=HYBRID_LABEL + b'|' + transcript).derive(ikm)
+
+
+def confirmation_tag(secret, a, b):
+    """A 16-byte tag both banks of a pair can compute; equal tags show they hold the same secret."""
+    lo, hi = min(a, b), max(a, b)
+    return hmac.new(bytes(secret), CONFIRM_LABEL + f'|{lo}|{hi}'.encode(), hashlib.sha256).digest()[:16]
 
 
 def round_key(secret, run_nonce, server_round, a, b):
@@ -113,14 +175,21 @@ def error_bound(k, clip=CLIP, level_bits=LEVEL_BITS):
 # --------------------------------------------------------------------------- masking
 
 def mask(codes, me, public_keys, private_bytes, run_nonce, server_round):
-    """Add the pairwise masks for bank `me`. public_keys: {bank id: public key bytes} for ALL banks."""
-    if len(public_keys) > MAX_BANKS:
+    """Add the pairwise masks for bank `me` (X25519 mode). public_keys: {bank id: public key bytes} for ALL banks."""
+    secrets = {other: shared_secret(private_bytes, pub) for other, pub in public_keys.items() if other != me}
+    return mask_with_secrets(codes, me, secrets, run_nonce, server_round, n_banks=len(public_keys))
+
+
+def mask_with_secrets(codes, me, pair_secrets, run_nonce, server_round, n_banks=None):
+    """Add the pairwise masks for bank `me` from its pair secrets {other bank id: secret} (either mode)."""
+    n_banks = n_banks or len(pair_secrets) + 1
+    if n_banks > MAX_BANKS:
         raise ValueError(f'at most {MAX_BANKS} banks fit in a {MOD_BITS}-bit sum with {LEVEL_BITS}-bit codes')
     m = codes.astype(np.uint64)
-    for other, pub in sorted(public_keys.items()):
+    for other, secret in sorted(pair_secrets.items()):
         if other == me:
             continue
-        s = mask_stream(round_key(shared_secret(private_bytes, pub), run_nonce, server_round, me, other), len(m))
+        s = mask_stream(round_key(secret, run_nonce, server_round, me, other), len(m))
         m = m + s if me < other else m - s            # uint64 wraps modulo 2^64, a multiple of 2^32
     return (m & MOD_MASK).astype(np.uint32)
 

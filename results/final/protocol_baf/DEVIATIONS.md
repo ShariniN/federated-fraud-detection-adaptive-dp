@@ -18,3 +18,9 @@ Recorded as they happen. None involves the test window.
    missing). The run was repeated with the same setting and seed (`logs/fed_confirm_rerun.log`),
    the scoring jobs of seed 12 were completed, and verification was run again. No label had been
    read at any point.
+4. **26 Dec 2026, after the analysis: later code changes.** The results were produced at project
+   commit `96bbef3`. On 26 Dec, after the analysis, `src/federated/secure_aggregation.py` and
+   `src/federated/flower_engine.py` gained an optional post-quantum key agreement
+   (`../protocol_pq_secure_aggregation`). The default path is unchanged and tested, but the
+   training-code hash changes, so re-running `verify` now fails its "training code unchanged"
+   check by design. The `VERIFICATION.json` written before the analysis is the record.
