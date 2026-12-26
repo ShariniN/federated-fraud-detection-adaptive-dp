@@ -256,3 +256,14 @@ hours of wall time on the laptop.
 No change to the banks, the primary bank, the grids, the minimum gains, the test window or the
 tests. No extra arm added to rescue a result. No second read of the test window for a new
 method: after this analysis the BAF test window is spent.
+
+## Amendment, 26 Dec 2026 (before any label of the test window was read)
+
+Nothing above was changed. While this protocol's selection stage was running, a second protocol
+was recorded for the same test window: `../protocol_baf_binned/PROTOCOL.md`. It adds a method and
+three confirmatory contrasts, which the last section above said would not happen. The window was
+still sealed when it was written, and a check in that protocol confirms that its scores were
+stored before any label was read. Six confirmatory contrasts therefore share this window. This
+protocol's results report the Holm adjustment over its own three, as declared; the second
+protocol's results report the adjustment over all six, for both sets, and that is the one to
+quote. The two analyses are run one after the other, this one first.

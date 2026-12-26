@@ -195,5 +195,56 @@ class StudyTests(unittest.TestCase):
         self.assertNotIn('load_holdout', src)
 
 
+class BinnedTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import baf_binned
+        cls.bb = baf_binned
+
+    def row(self, value):
+        x = np.zeros((1, self.bb.bs.DIM), np.float32)
+        x[0, :self.bb.N_CONT] = value
+        return x
+
+    def test_exactly_one_bin_per_continuous_column(self):
+        rng = np.random.default_rng(0)
+        X = np.hstack([rng.uniform(-5, 5, (300, self.bb.N_CONT)), rng.integers(0, 2, (300, self.bb.bs.DIM - self.bb.N_CONT))]).astype(np.float32)
+        for k in self.bb.BINS:
+            B = self.bb.binned(X, k)
+            self.assertEqual(B.shape, (300, self.bb.dim(k)))
+            onehot = B[:, :self.bb.N_CONT * k].reshape(300, self.bb.N_CONT, k)
+            np.testing.assert_array_equal(onehot.sum(2), 1)
+            np.testing.assert_array_equal(B[:, self.bb.N_CONT * k:], X[:, self.bb.N_CONT:])
+
+    def test_bin_edges_are_fixed_and_cover_the_public_range(self):
+        k = 32
+        self.assertEqual(int(self.bb.binned(self.row(-5.0), k)[0, :k].argmax()), 0)
+        self.assertEqual(int(self.bb.binned(self.row(5.0), k)[0, :k].argmax()), k - 1)
+        self.assertEqual(int(self.bb.binned(self.row(0.0), k)[0, :k].argmax()), k // 2)
+        self.assertEqual(int(self.bb.binned(self.row(-4.99), k)[0, :k].argmax()), 0)
+
+    def test_a_rows_bins_do_not_depend_on_other_rows(self):
+        rng = np.random.default_rng(1)
+        X = rng.uniform(-5, 5, (50, self.bb.bs.DIM)).astype(np.float32)
+        whole = self.bb.binned(X, 16)
+        for i in (0, 17, 49):
+            np.testing.assert_array_equal(whole[i], self.bb.binned(X[i:i + 1], 16)[0])
+
+    def test_grid_is_logistic_regression_at_the_benchmark_privacy_budget(self):
+        self.assertEqual(len(self.bb.GRID), 12)
+        self.assertEqual(len({self.bb.name(c) for c in self.bb.GRID}), 12)
+        c = self.bb.cfg(self.bb.GRID[0])
+        self.assertEqual(c['model'], 'lr')
+        self.assertEqual((c['dp']['target_epsilon'], c['dp']['delta'], c['dp']['max_grad_norm'], c['dp']['private']), (3.0, 1e-7, 1.0, True))
+        self.assertEqual(c['fl']['weighting'], 'size')
+        self.assertIn('fed_bin', c['data']['processed_dir'])
+
+    def test_sealed_labels_are_reachable_from_the_analysis_only(self):
+        self.assertEqual(self.bb.label_readers(), ['analyse'])
+
+    def test_same_seeds_and_primary_bank_as_the_benchmark_study(self):
+        self.assertEqual((self.bb.SEL_SEEDS, self.bb.CONF_SEEDS, self.bb.PRIMARY), (self.bb.bs.SEL_SEEDS, self.bb.bs.CONF_SEEDS, self.bb.bs.PRIMARY))
+
+
 if __name__ == '__main__':
     unittest.main()
