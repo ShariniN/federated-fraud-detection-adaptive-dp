@@ -8,3 +8,16 @@ Recorded as they happen. None involves the test window.
    running on the laptop. No model or summary was written. It was run again with the same
    command, setting and seed (`logs/grid_rerun.log`, up to three attempts) before the selection
    rule was applied once to all 36 runs.
+2. **26 Dec 2026, after the analysis: the no-privacy ceiling is not a ceiling.** On the test
+   window FedBin's schedule without clipping or noise scored below FedBin with privacy (pooled AP
+   0.1536 against 0.1674; lower at every bank but bank 3). Both use the same optimiser (Adam,
+   learning rate 0.003); the no-privacy run drops clipping, noise and Poisson sampling together.
+   On the validation month (not the test window) the same pattern appears: pooled validation AP of
+   the no-privacy run peaks near round 5 (0.174, seed 3) and declines to 0.163 by round 20, while
+   the private run rises to about 0.17 and stays there; mean over seeds 3-12 at bank 1, 0.180
+   without privacy against 0.234 with it. The schedule was selected for the private run and is not
+   tuned for the non-private one, which over-trains. The "cost of privacy" contrast in
+   RESULTS.md therefore does not measure the cost of privacy, and nothing here supports a claim
+   that privacy is free or that FedBin beats a non-private binned model. Hypothesis (untested):
+   per-sample clipping caps the influence of high-error rows and acts as regularisation. Nothing
+   was re-run or re-scored on the test window.
