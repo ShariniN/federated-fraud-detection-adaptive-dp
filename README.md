@@ -183,6 +183,32 @@ mechanism, sweeps and the engine check), privacy and attacks, uncertainty and re
 banks, a live demo (triage a hold-out transaction; start a short federation and watch it train)
 and the experiment status.
 
+The "Run a federation" tab starts its run through `experiments/live_demo.py`, which takes the
+engine's hold-out-free path: the frozen chronological hold-out is never loaded and no bank's test
+or calibration fold is scored. Its chart shows the shared model on the banks' validation folds.
+Arms that average by bank size can be run with secure aggregation switched on.
+
+### Live presentation demo
+
+```powershell
+python app/live/server.py
+```
+
+Opens a local page (http://127.0.0.1:8765, no internet needed) with an animated diagram of the
+five banks and the server, driven by a real Flower run on this machine:
+
+- **Start live run**: standard private federated averaging for 3 or 5 rounds, with or without
+  secure aggregation. Five rounds take about two and a half minutes. Each round is animated when
+  it finishes, with the score on the validation folds, each bank's privacy spent, its noise and
+  its weight read from the run's own `history.json`.
+- **Replay recorded run**: plays back the 20-round run of 23 December from
+  `results/final/protocol_secure_aggregation` (seed 0), labelled as recorded. Use it if a live
+  run fails. `http://127.0.0.1:8765/?replay` opens straight into it.
+
+The demo uses the same hold-out-free launcher as the dashboard tab. A demo run writes to
+`results/final/live_demo` (ignored by git) and is never used as a result. The server listens on
+127.0.0.1 only and uses the standard library only. Tests: `tests/test_live_demo.py`.
+
 ## Evaluation protocol
 
 * Chronological split: the earliest 90% of transactions form the five banks (70% train, 10%

@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live federation demo</title>
+<style>
+:root{
+  color-scheme:light;
+  --bg:#f3f6f8; --panel:#ffffff; --ink:#14222e; --muted:#566777; --line:#cbd6de;
+  --accent:#0b6e75; --accent-soft:#d9eff0;
+  --good:#1c7c4a; --good-soft:#dff3e7;
+  --bad:#b3392f; --bad-soft:#fbe3df;
+  --warn:#9a6300; --warn-soft:#fbeed3;
+  --body:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;
+  --mono:Consolas,"Cascadia Mono",ui-monospace,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#0f171d; --panel:#172229; --ink:#e6eef3; --muted:#9fb1bf; --line:#31424e;
+    --accent:#58c4cb; --accent-soft:#12383b;
+    --good:#62cf94; --good-soft:#143424;
+    --bad:#f08a7f; --bad-soft:#41201c;
+    --warn:#e6b45a; --warn-soft:#3b2d10;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#0f171d; --panel:#172229; --ink:#e6eef3; --muted:#9fb1bf; --line:#31424e;
+  --accent:#58c4cb; --accent-soft:#12383b;
+  --good:#62cf94; --good-soft:#143424;
+  --bad:#f08a7f; --bad-soft:#41201c;
+  --warn:#e6b45a; --warn-soft:#3b2d10;
+}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 var(--body);display:flex;flex-direction:column;height:100vh}
+h1{font-size:1.25rem;line-height:1.2;margin:0}
+h2{font-size:.95rem;margin:0;color:var(--muted);font-weight:600}
+p{margin:0}
+button,input,select{font:inherit}
+.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+header{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+header .title{display:flex;flex-direction:column;gap:2px;margin-right:auto}
+header .title span{color:var(--muted);font-size:.85rem}
+.badge{font-weight:700;font-size:.8rem;border-radius:999px;padding:3px 12px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.badge.live{background:var(--bad-soft);color:var(--bad);border-color:var(--bad)}
+.badge.rec{background:var(--warn-soft);color:var(--warn);border-color:var(--warn)}
+.badge.done{background:var(--good-soft);color:var(--good);border-color:var(--good)}
+.controls{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:var(--panel);color:var(--ink);padding:8px 12px;min-height:40px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--bg);font-weight:600}
+.switch{display:inline-flex;align-items:center;gap:8px;font-weight:500;cursor:pointer;min-height:40px}
+.switch input{width:38px;height:22px;accent-color:var(--accent);cursor:pointer}
+.btn{border:1px solid var(--accent);background:var(--panel);color:var(--accent);font-weight:600;border-radius:8px;padding:8px 14px;min-height:40px;cursor:pointer}
+.btn.primary{background:var(--accent);color:var(--bg)}
+.btn.quiet{border-color:var(--line);color:var(--muted);font-weight:500}
+.btn:disabled,.seg button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,2fr) minmax(330px,1fr);gap:14px;padding:14px 16px}
+@media (max-width:980px){body{height:auto;min-height:100vh}main{grid-template-columns:minmax(0,1fr)}.side{overflow:visible}}
+.stage{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.svgwrap{flex:1;min-height:0;overflow:auto;display:flex;align-items:center;justify-content:center}
+svg.flow{display:block;width:100%;height:100%;min-width:640px;min-height:400px;color:var(--ink)}
+.foot{color:var(--muted);font-size:.85rem}
+.side{display:flex;flex-direction:column;gap:12px;min-height:0;overflow-y:auto;padding-right:2px}
+.side>*{flex:none}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;flex-direction:column;gap:8px}
+.card[hidden]{display:none}
+#headline{font-size:1.3rem;font-weight:700;line-height:1.2}
+#detail{min-height:2.9em}
+.meta{display:flex;flex-wrap:wrap;gap:4px 16px;color:var(--muted);font-size:.88rem}
+.dots{display:flex;gap:5px;flex-wrap:wrap}
+.dots i{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);display:block}
+.dots i.on{background:var(--accent);border-color:var(--accent)}
+.dots i.now{border-color:var(--accent)}
+svg.chart{display:block;width:100%;height:auto}
+.chart .grid{stroke:var(--line);stroke-width:1}
+.chart .ax{font:11px var(--body);fill:var(--muted)}
+.chart .ln{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linejoin:round}
+.chart .pt{fill:var(--accent)}
+.chart .last{font:600 13px var(--mono);fill:var(--ink)}
+.small{color:var(--muted);font-size:.85rem}
+.recv{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tile{width:44px;height:44px;border-radius:6px;display:grid;place-items:center;font:600 12px var(--mono);border:1px solid var(--line);color:var(--ink);background:var(--accent-soft)}
+.recv.sec .tile.b{background:repeating-linear-gradient(45deg,var(--warn) 0 4px,var(--warn-soft) 4px 8px);color:transparent;border-color:var(--warn)}
+.tile.sum{width:auto;padding:0 12px;background:var(--good-soft);border-color:var(--good);color:var(--good)}
+table{border-collapse:collapse;width:100%;font-size:.88rem}
+th,td{text-align:right;padding:4px 6px;border-bottom:1px solid var(--line)}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--muted);font-weight:600}
+.final{border-color:var(--good);background:var(--good-soft)}
+.final b{font-size:1.05rem}
+.err{border-color:var(--bad);background:var(--bad-soft)}
+pre{margin:0;font:12px/1.4 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;max-height:150px;overflow:auto}
+details summary{cursor:pointer;font-weight:600;color:var(--muted)}
+details ol{margin:8px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:6px;font-size:.9rem}
+
+/* diagram */
+.flow .t{font:16px var(--body);fill:currentColor}
+.flow .t.small{font-size:13.5px;fill:var(--muted)}
+.flow .t.head{font-weight:700;font-size:17px}
+.flow .t.big{font:700 30px var(--mono)}
+.flow .t.state{font-size:13px;fill:var(--accent);font-weight:600}
+.flow .box{fill:var(--panel);stroke:var(--line);stroke-width:1.5}
+.flow .glyph{fill:none;stroke:currentColor;stroke-width:1.5}
+.flow .chan{stroke:var(--line);stroke-width:1.5;fill:none}
+.flow .mbg{fill:var(--bg);stroke:var(--line);stroke-width:1}
+.flow .mfill{fill:var(--accent)}
+.flow .dot{fill:var(--accent)}
+.flow .ring{fill:none;stroke:var(--accent);stroke-width:1.3;stroke-dasharray:2 3}
+.flow .mask{fill:var(--warn)}
+.flow .maskline{stroke:var(--warn-soft);stroke-width:2}
+.flow .halo{fill:none;stroke:var(--accent);stroke-width:2;stroke-dasharray:4 4;display:none}
+.flow .retline{stroke:var(--line);stroke-width:1.5;fill:none;stroke-dasharray:5 4}
+.flow .pk,.flow .retdot{display:none}
+.flow.p-train .halo,.flow.p-starting .halo{display:block;animation:pulse 1.2s ease-in-out infinite}
+.flow.p-up .pk{display:block}
+.flow.p-up .chan{stroke:var(--accent)}
+.flow.p-agg #serverbox{stroke:var(--accent);stroke-width:3}
+.flow.p-down .retdot{display:block}
+.flow.p-down .retline{stroke:var(--accent)}
+.flow.sec .pk .dot,.flow.sec .pk .ring{display:none}
+.flow:not(.sec) .pk .mask,.flow:not(.sec) .pk .maskline{display:none}
+.flow.p-done #modelbox{stroke:var(--good);stroke-width:3}
+@keyframes pulse{0%,100%{opacity:.25}50%{opacity:1}}
+@media (prefers-reduced-motion: reduce){.flow .pk,.flow .retdot{display:none!important}.flow .halo{animation:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <div class="title">
+    <h1>Five banks train one fraud detector, live</h1>
+    <span id="sub">A real Flower federation running on this laptop. No bank's data leaves it.</span>
+  </div>
+  <span class="badge" id="badge">READY</span>
+  <div class="controls">
+    <div class="seg" role="group" aria-label="Number of rounds">
+      <button type="button" id="r3" aria-pressed="true">3 rounds</button>
+      <button type="button" id="r5" aria-pressed="false">5 rounds</button>
+    </div>
+    <label class="switch"><input type="checkbox" id="secure" checked> Secure aggregation</label>
+    <button type="button" class="btn primary" id="start">Start live run</button>
+    <button type="button" class="btn" id="replay">Replay recorded run</button>
+    <button type="button" class="btn quiet" id="stop" disabled>Stop</button>
+    <button type="button" class="btn quiet" id="full">Full screen</button>
+    <button type="button" class="btn quiet" id="theme">Dark</button>
+  </div>
+</header>
+
+<main>
+  <section class="stage" aria-label="Diagram of the federation">
+    <div class="svgwrap">
+      <svg id="flow" class="flow p-idle sec" viewBox="0 0 960 610" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Five banks on the left train locally with privacy noise and send updates to a server in the middle. The server averages them and returns one shared model, which each bank uses to send its riskiest transactions to an analyst.">
+        <defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+        <text class="t small" id="chanlabel" x="416" y="26" text-anchor="middle">nothing is sent yet</text>
+        <g id="chans"></g>
+        <g id="banks"></g>
+        <rect class="box" id="serverbox" x="540" y="190" width="190" height="190" rx="10"/>
+        <text class="t head" x="635" y="222" text-anchor="middle">Server</text>
+        <text class="t small" x="635" y="242" text-anchor="middle">coordinates the banks</text>
+        <text class="t" id="srv1" x="635" y="296" text-anchor="middle">idle</text>
+        <text class="t" id="srv2" x="635" y="319" text-anchor="middle"></text>
+        <path id="retpath" class="retline" d="M635 380 V 590 H 152 V 568" marker-end="url(#arr)"/>
+        <text class="t small" x="400" y="582" text-anchor="middle">the shared model goes back to every bank</text>
+        <circle id="retdot" class="dot retdot" r="9" cx="635" cy="390"/>
+        <line x1="730" y1="240" x2="764" y2="240" stroke="currentColor" stroke-width="1.5" marker-end="url(#arr)"/>
+        <rect class="box" id="modelbox" x="768" y="190" width="180" height="106" rx="10"/>
+        <text class="t head" x="858" y="217" text-anchor="middle">Shared model</text>
+        <text class="t big" id="score" x="858" y="257" text-anchor="middle">–</text>
+        <text class="t small" x="858" y="281" text-anchor="middle">score on validation data</text>
+        <line x1="858" y1="296" x2="858" y2="318" stroke="currentColor" stroke-width="1.5" marker-end="url(#arr)"/>
+        <rect class="box" x="768" y="322" width="180" height="112" rx="10"/>
+        <text class="t head" x="858" y="349" text-anchor="middle">Alert desk</text>
+        <text class="t small" x="858" y="369" text-anchor="middle">top 2% go to an analyst</text>
+        <text class="t" x="858" y="396" text-anchor="middle">729 of 2,213 frauds</text>
+        <text class="t small" x="858" y="417" text-anchor="middle">full system, final test</text>
+      </svg>
+    </div>
+    <p class="foot">Each animation plays when a real round has finished. Every number comes from the run's own records; the alert-desk figure is from the project's final comparison (20 rounds), not from this run.</p>
+  </section>
+
+  <aside class="side">
+    <div class="card" aria-live="polite">
+      <div id="headline">Ready</div>
+      <p id="detail">Start a live run, or replay a recorded one.</p>
+      <div class="dots" id="dots" aria-hidden="true"></div>
+      <div class="meta"><span id="elapsed"></span><span id="keys"></span></div>
+    </div>
+
+    <div class="card err" id="errcard" hidden>
+      <b id="errtitle">The live run stopped</b>
+      <pre id="errtext"></pre>
+      <div><button type="button" class="btn" id="fallback">Play the recorded run instead</button></div>
+    </div>
+
+    <div class="card final" id="finalcard" hidden>
+      <b id="final1"></b>
+      <p id="final2"></p>
+      <p class="small" id="final3"></p>
+    </div>
+
+    <div class="card">
+      <h2>The shared model improves each round</h2>
+      <svg class="chart" id="chart" viewBox="0 0 360 170" role="img" aria-label="Score of the shared model after each round"></svg>
+      <p class="small">Average precision on the banks' validation data (0 is useless, 1 is perfect). The frozen final test data is never touched.</p>
+    </div>
+
+    <div class="card">
+      <h2 id="recvh">What the server receives</h2>
+      <div class="recv sec" id="recv">
+        <span class="tile b">B0</span><span class="tile b">B1</span><span class="tile b">B2</span><span class="tile b">B3</span><span class="tile b">B4</span>
+        <span aria-hidden="true">→</span><span class="tile sum">the sum</span>
+      </div>
+      <p class="small" id="recvtext"></p>
+    </div>
+
+    <div class="card">
+      <h2>Each bank's privacy ledger</h2>
+      <table>
+        <thead><tr><th>Bank</th><th>Rows</th><th>Noise σ</th><th>Weight</th><th>ε spent</th></tr></thead>
+        <tbody id="ledger"></tbody>
+      </table>
+      <p class="small">Every bank must stay at or below ε = 3. Smaller banks add more noise to do so.</p>
+    </div>
+
+    <details class="card">
+      <summary>Presenter notes</summary>
+      <ol>
+        <li>Before the session: plug the laptop in, close heavy programs, and do one full live run as a rehearsal.</li>
+        <li>Press <b>Start live run</b> (5 rounds, secure aggregation on). The bank nodes take up to a minute to start: use that time to explain the picture.</li>
+        <li>As each round lands, point at the striped uploads, the server's "sees only the sum", the privacy meters filling towards 3, and the score rising.</li>
+        <li>At the end, read the green card. A short run scores lower than the full 20 rounds.</li>
+        <li>If there is time, switch secure aggregation off and press <b>Replay recorded run</b> to show the server reading each bank's update.</li>
+        <li>If the live run fails, press <b>Play the recorded run instead</b>. It is a real run from 23 December, labelled as recorded.</li>
+      </ol>
+    </details>
+  </aside>
+</main>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const NS="http://www.w3.org/2000/svg";
+const el=(n,a,t)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);if(t!=null)e.textContent=t;return e};
+const set=(node,text)=>{if(node.textContent!==text)node.textContent=text};
+const BANKS=[{n:"Bank 0",rows:"11,048",frauds:"256"},{n:"Bank 1",rows:"43,314",frauds:"6,329"},{n:"Bank 2",rows:"29,444",frauds:"473"},
+             {n:"Bank 3",rows:"10,395",frauds:"76"},{n:"Bank 4",rows:"277,839",frauds:"5,781"}];
+const TIMES={live:{wait:0,up:1900,agg:1100,down:1600},replay:{wait:550,up:900,agg:450,down:750}};
+const EPS_MAX=3, AP_MAX=0.5;
+const S={mode:"idle",status:"idle",secure:true,total:3,pick:3,rounds:[],queue:[],anim:null,phase:"idle",since:performance.now(),
+         runStart:performance.now(),keyS:null,lastQueued:0,recorded:null};
+
+/* ---- build the diagram ---- */
+const svg=$("flow"),ends=[],bankUI=[];
+BANKS.forEach((b,i)=>{
+  const y=42+i*106,g=el("g",{});
+  g.append(el("rect",{class:"box",x:12,y:y,width:280,height:92,rx:10}));
+  g.append(el("rect",{class:"halo",x:7,y:y-5,width:290,height:102,rx:14}));
+  g.append(el("path",{class:"glyph",d:`M26 ${y+22} a11 5 0 0 1 22 0 v20 a11 5 0 0 1 -22 0 z M26 ${y+22} a11 5 0 0 0 22 0`}));
+  g.append(el("text",{class:"t head",x:60,y:y+28},b.n));
+  g.append(el("text",{class:"t small",x:60,y:y+48},b.rows+" rows, "+b.frauds+" frauds"));
+  const st=el("text",{class:"t state",x:282,y:y+27,"text-anchor":"end"},"");
+  g.append(st);
+  g.append(el("rect",{class:"mbg",x:26,y:y+63,width:150,height:14,rx:3}));
+  const fill=el("rect",{class:"mfill",x:26,y:y+63,width:0,height:14,rx:3});
+  g.append(fill);
+  const mt=el("text",{class:"t small",x:184,y:y+75},"ε 0.00 of 3");
+  g.append(mt);
+  $("banks").append(g);bankUI.push({st,fill,mt});
+  const s=[292,y+46],e=[540,253+i*16];
+  $("chans").append(el("line",{class:"chan",x1:s[0],y1:s[1],x2:e[0],y2:e[1]}));
+  const p=el("g",{class:"pk"});
+  p.append(el("circle",{class:"dot",r:8}));p.append(el("circle",{class:"ring",r:14}));
+  p.append(el("rect",{class:"mask",x:-10,y:-10,width:20,height:20,rx:3}));
+  p.append(el("line",{class:"maskline",x1:-6,y1:6,x2:6,y2:-6}));
+  $("chans").append(p);ends.push([s,e,p]);
+});
+const retpath=$("retpath"),retdot=$("retdot"),retLen=retpath.getTotalLength();
+BANKS.forEach((b,i)=>{const tr=document.createElement("tr");
+  tr.innerHTML=`<td>${b.n}</td><td class="num">${b.rows}</td><td class="num">–</td><td class="num">–</td><td class="num">–</td>`;
+  $("ledger").append(tr)});
+
+/* ---- drawing ---- */
+const ease=u=>u<.5?2*u*u:1-Math.pow(-2*u+2,2)/2;
+function placeUp(u){ends.forEach(([s,e,p],i)=>{const v=Math.max(0,Math.min(1,u*1.25-i*0.06));
+  p.setAttribute("transform",`translate(${s[0]+(e[0]-s[0])*v},${s[1]+(e[1]-s[1])*v})`)})}
+function placeDown(u){const pt=retpath.getPointAtLength(retLen*u);retdot.setAttribute("cx",pt.x);retdot.setAttribute("cy",pt.y)}
+
+function drawChart(){
+  const c=$("chart"),W=360,H=170,l=34,r=14,t=10,b=24,n=Math.max(S.total,1);
+  const x=k=>l+k/n*(W-l-r),y=v=>t+(1-Math.min(v,AP_MAX)/AP_MAX)*(H-t-b);
+  c.textContent="";
+  for(let v=0;v<=AP_MAX+1e-9;v+=0.1){c.append(el("line",{class:"grid",x1:l,x2:W-r,y1:y(v),y2:y(v)}));
+    c.append(el("text",{class:"ax",x:l-6,y:y(v)+4,"text-anchor":"end"},v.toFixed(1)))}
+  const step=n>10?5:1;
+  for(let k=0;k<=n;k+=step)c.append(el("text",{class:"ax",x:x(k),y:H-6,"text-anchor":"middle"},k===0?"start":String(k)));
+  const pts=S.rounds.map(d=>[x(d.round),y(d.ap)]);
+  if(pts.length>1)c.append(el("polyline",{class:"ln",points:pts.map(p=>p.join(",")).join(" ")}));
+  pts.forEach(p=>c.append(el("circle",{class:"pt",cx:p[0],cy:p[1],r:n>10?2.5:4})));
+  if(pts.length){const p=pts[pts.length-1],d=S.rounds[S.rounds.length-1],right=p[0]>W-70;
+    c.append(el("text",{class:"last",x:p[0]+(right?-8:8),y:Math.max(p[1]-8,14),"text-anchor":right?"end":"start"},d.ap.toFixed(3)))}
+}
+function drawDots(){
+  const d=$("dots");d.textContent="";
+  if(S.mode==="idle"&&!S.rounds.length)return;
+  const done=S.rounds.length?S.rounds[S.rounds.length-1].round:0;
+  for(let k=1;k<=S.total;k++){const i=document.createElement("i");
+    if(k<=done)i.className="on";else if(k===done+1&&busy())i.className="now";d.append(i)}
+}
+function drawRecv(){
+  const last=[...S.rounds].reverse().find(r=>r.round>0);
+  $("recv").classList.toggle("sec",S.secure);
+  svg.classList.toggle("sec",S.secure);
+  $("recvh").textContent=last?"What the server received in round "+last.round:"What the server receives";
+  $("recvtext").textContent=S.secure
+    ?(last&&last.secure?`Five uploads of ${last.secure.bytes.toLocaleString("en-GB")} bytes that look like random numbers. The scrambles cancel only when all five are added, so the server can read the sum and nothing about one bank.`
+      :"Five scrambled uploads that look like random numbers. The server can read only their sum.")
+    :"Five separate noisy updates. The noise protects individual transactions, but the server can study each bank's update. Secure aggregation closes that gap.";
+}
+function applyRound(r){
+  S.rounds.push(r);S.since=performance.now();
+  $("score").textContent=r.ap.toFixed(3);
+  r.banks.forEach(b=>{const u=bankUI[b.bank];if(!u)return;
+    u.fill.setAttribute("width",(150*Math.min(b.epsilon/EPS_MAX,1)).toFixed(1));
+    u.mt.textContent="ε "+b.epsilon.toFixed(2)+" of 3";
+    const c=$("ledger").rows[b.bank].cells;
+    c[1].textContent=b.n_train.toLocaleString("en-GB");c[2].textContent=b.sigma.toFixed(2);
+    c[3].textContent=(100*b.weight).toFixed(1)+"%";c[4].textContent=b.epsilon.toFixed(2)});
+  drawChart();drawDots();drawRecv();
+}
+function resetRun(mode,total,secure){
+  S.mode=mode;S.total=total;S.secure=secure;S.rounds=[];S.queue=[];S.anim=null;S.lastQueued=0;S.keyS=null;
+  S.status=mode==="live"?"starting":"idle";S.runStart=S.since=performance.now();
+  $("score").textContent="–";$("errcard").hidden=true;$("finalcard").hidden=true;
+  bankUI.forEach(u=>{u.fill.setAttribute("width",0);u.mt.textContent="ε 0.00 of 3"});
+  [...$("ledger").rows].forEach(tr=>{for(let k=2;k<5;k++)tr.cells[k].textContent="–"});
+  drawChart();drawDots();drawRecv();
+}
+function feed(history){
+  for(const h of history){
+    if(h.round===0){if(!S.rounds.length)applyRound(h)}
+    else if(h.round>S.lastQueued){S.queue.push(h);S.lastQueued=h.round}
+  }
+}
+
+/* ---- phases ---- */
+const busy=()=>(S.mode==="live"&&(S.status==="starting"||S.status==="training"))||S.queue.length>0||!!S.anim;
+function finished(){
+  if(S.anim||S.queue.length||!S.rounds.length)return false;
+  const done=S.rounds[S.rounds.length-1].round;
+  return S.mode==="replay"?done>=S.total:(S.mode==="live"&&S.status==="finished"&&done>=1);
+}
+function restPhase(){
+  if(S.mode==="live"&&S.status==="starting")return "starting";
+  if(S.mode==="live"&&S.status==="training")return "train";
+  if(finished())return "done";
+  return "idle";
+}
+function setPhase(p){
+  S.phase=p;
+  svg.setAttribute("class","flow p-"+p+(S.secure?" sec":""));
+  const sec=S.secure;
+  const chan={idle:"nothing is sent yet",starting:"nothing is sent yet",train:"nothing leaves the banks while they train",
+    up:sec?"scrambled updates":"noisy updates",agg:sec?"scrambled updates received":"noisy updates received",
+    down:"shared model returning",done:"training finished"}[p];
+  const srv={idle:["idle",""],starting:["waiting for the","nodes to start"],train:["waiting for","the banks"],
+    up:sec?["receiving 5","scrambled uploads"]:["receiving 5","noisy updates"],
+    agg:sec?["sees only the sum","and averages it"]:["reads all 5 updates","and averages them"],
+    down:["sends the shared","model back"],done:["shared model","ready"]}[p];
+  const bank={idle:"",starting:"starting…",train:"training with noise…",up:sec?"scrambling and sending":"sending",agg:"sent",
+    down:"receiving the model",done:"has the shared model"}[p];
+  set($("chanlabel"),chan);set($("srv1"),srv[0]);set($("srv2"),srv[1]);
+  bankUI.forEach(u=>set(u.st,bank));
+  if(p==="done")showFinal();
+  syncControls();drawDots();
+}
+function showFinal(){
+  const last=S.rounds[S.rounds.length-1],eps=Math.max(0,...last.banks.map(b=>b.epsilon));
+  $("final1").textContent=(S.mode==="replay"?"Recorded run":"This live run")+`: ${last.round} rounds, validation score ${last.ap.toFixed(3)}`;
+  $("final2").textContent=`Every bank stayed within its privacy budget (largest ε spent: ${eps.toFixed(2)} of 3)`
+    +(S.secure?", and the server saw only the sum of the banks' updates.":".");
+  $("final3").textContent=(last.round<20?"A short run scores lower than the full 20 rounds. ":"")
+    +"With 20 rounds, the system caught 729 of 2,213 frauds in 1,181 alerts on the final test period. That figure is from the project's final comparison, not from this run.";
+  $("finalcard").hidden=false;
+}
+function texts(now){
+  const p=S.phase,sec=S.secure,r=S.anim?S.anim.r.round:(S.rounds.length?S.rounds[S.rounds.length-1].round+1:1);
+  const wait=Math.floor((now-S.since)/1000),run=Math.floor((now-S.runStart)/1000);
+  let h="Ready",d="Start a live run, or replay a recorded one.";
+  if(S.status==="failed"){h="The live run stopped";d="Nothing is lost: the recorded run shows the same system."}
+  else if(S.status==="stopped"&&S.mode==="live"){h="Stopped";d="The run was stopped before it finished."}
+  else if(p==="starting"){h="Starting the bank nodes";d=`Five Flower nodes are starting${sec?" and exchanging keys with each other":""}. This takes up to a minute.`}
+  else if(p==="train"&&r>S.total){h="Saving the shared model";d="All rounds are done. The run is writing its privacy ledger and the final model."}
+  else if(p==="train"){h=`Round ${r} of ${S.total}: the banks are training`;
+    d="Each bank trains on its own data, caps every transaction's influence and adds random noise."+(S.mode==="live"?` ${wait} s`:"")}
+  else if(p==="up"){h=`Round ${r} of ${S.total}: the banks send their updates`;
+    d=sec?"Each upload is scrambled with keys the banks share. The scrambles cancel only in the sum.":"Each update carries privacy noise, but the server can still read it bank by bank."}
+  else if(p==="agg"){h=`Round ${r} of ${S.total}: the server averages`;
+    d=sec?"The server can read only the sum of the five uploads, and averages by bank size.":"The server reads each bank's noisy update and averages them by bank size."}
+  else if(p==="down"){h=`Round ${r} of ${S.total}: the shared model goes back`;d="Every bank receives the same improved model for the next round."}
+  else if(p==="done"){h=`Finished: ${S.rounds[S.rounds.length-1].round} rounds`;d="The shared model is ready. No bank showed its data to anyone."}
+  set($("headline"),h);set($("detail"),d);
+  set($("elapsed"),S.mode==="live"&&busy()?`Running for ${run} s`:"");
+  set($("keys"),S.keyS!=null&&S.secure&&S.mode!=="idle"?`Keys exchanged between the banks in ${S.keyS.toFixed(1)} s`:"");
+  const badge=$("badge");let bt="READY",bc="badge";
+  if(S.mode==="live"&&S.status!=="failed"&&S.status!=="stopped"){bt=p==="done"?"LIVE RUN FINISHED":"LIVE";bc="badge "+(p==="done"?"done":"live")}
+  if(S.mode==="replay"){bt="RECORDED 23 DEC, REPLAYED FASTER";bc="badge rec"}
+  set(badge,bt);if(badge.className!==bc)badge.className=bc;
+  set($("sub"),S.mode==="replay"?"Replay of a real Flower run recorded on this laptop on 23 December 2026. No bank's data leaves it.":"A real Flower federation running on this laptop. No bank's data leaves it.");
+}
+function frame(now){
+  if(!S.anim&&S.queue.length)S.anim={r:S.queue.shift(),t0:now,d:TIMES[S.mode==="replay"?"replay":"live"]};
+  let p;
+  if(S.anim){
+    const a=S.anim,e=now-a.t0,d=a.d,t1=d.wait,t2=t1+d.up,t3=t2+d.agg,t4=t3+d.down;
+    if(e<t1)p="train";
+    else if(e<t2){p="up";placeUp(ease((e-t1)/d.up))}
+    else if(e<t3)p="agg";
+    else if(e<t4){p="down";placeDown(ease((e-t3)/d.down))}
+    else{applyRound(a.r);S.anim=null;p=S.queue.length?(S.mode==="replay"?"train":"down"):restPhase()}
+  }else p=restPhase();
+  if(p!==S.phase)setPhase(p);
+  texts(now);
+  requestAnimationFrame(frame);
+}
+
+/* ---- server ---- */
+async function api(path,body){
+  const res=await fetch(path,body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const data=await res.json().catch(()=>({}));
+  if(!res.ok)throw new Error(data.error||("request failed ("+res.status+")"));
+  return data;
+}
+function showError(title,text,canFallback){
+  $("errtitle").textContent=title;$("errtext").textContent=text;$("fallback").hidden=!canFallback;$("errcard").hidden=false;
+}
+async function poll(){
+  if(S.mode!=="live"||S.status==="finished"||S.status==="failed"||S.status==="stopped")return;
+  try{
+    const st=await api("/api/state");
+    if(S.mode!=="live")return;
+    if(st.status==="idle")return;
+    if(st.status==="training"&&S.status!=="training")S.since=performance.now();
+    S.status=st.status;S.keyS=st.key_setup_seconds;feed(st.history||[]);
+    if(st.status==="failed")showError("The live run stopped",st.error||"no details",true);
+    syncControls();
+  }catch(e){showError("The demo server is not answering","Start it again with: python app/live/server.py",false)}
+}
+async function startLive(){
+  try{await api("/api/start",{rounds:S.pick,secure:$("secure").checked,seed:0});resetRun("live",S.pick,$("secure").checked);setPhase("starting")}
+  catch(e){showError("The live run could not start",e.message,true)}
+  syncControls();
+}
+async function startReplay(){
+  const secure=$("secure").checked;
+  try{const rec=await api("/api/recorded?secure="+(secure?1:0));
+    if(S.mode==="live"&&busy())await api("/api/stop",{}).catch(()=>{});
+    resetRun("replay",rec.rounds,secure);S.keyS=rec.key_setup_seconds;feed(rec.history)}
+  catch(e){showError("The recorded run could not be loaded",e.message,false)}
+  syncControls();
+}
+async function stopAll(){
+  if(S.mode==="live"){try{await api("/api/stop",{})}catch(e){}S.status="stopped"}
+  S.queue=[];S.anim=null;if(S.mode==="replay")S.mode="idle";
+  setPhase("idle");syncControls();
+}
+function syncControls(){
+  const b=busy();
+  $("start").disabled=b;$("replay").disabled=b&&S.mode==="replay";$("stop").disabled=!b;
+  $("r3").disabled=$("r5").disabled=$("secure").disabled=b;
+  $("r3").setAttribute("aria-pressed",S.pick===3);$("r5").setAttribute("aria-pressed",S.pick===5);
+}
+$("r3").addEventListener("click",()=>{S.pick=3;syncControls()});
+$("r5").addEventListener("click",()=>{S.pick=5;syncControls()});
+$("secure").addEventListener("change",()=>{if(!busy()&&S.mode==="idle"){S.secure=$("secure").checked;drawRecv()}});
+$("start").addEventListener("click",startLive);
+$("replay").addEventListener("click",startReplay);
+$("fallback").addEventListener("click",startReplay);
+$("stop").addEventListener("click",stopAll);
+$("full").addEventListener("click",()=>{try{(document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>{})}catch(e){}});
+$("theme").addEventListener("click",()=>{
+  const root=document.documentElement,dark=root.dataset.theme?root.dataset.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme=dark?"light":"dark";$("theme").textContent=dark?"Dark":"Light";
+  try{localStorage.setItem("demo-theme",root.dataset.theme)}catch(e){}});
+try{const t=localStorage.getItem("demo-theme");if(t==="dark"||t==="light")document.documentElement.dataset.theme=t}catch(e){}
+$("theme").textContent=(document.documentElement.dataset.theme?document.documentElement.dataset.theme==="dark":matchMedia("(prefers-color-scheme: dark)").matches)?"Light":"Dark";
+
+/* ---- boot: pick up a run that is already going (the page was reloaded) ---- */
+async function boot(){
+  drawChart();drawRecv();syncControls();
+  try{const st=await api("/api/state");
+    if(st.status==="starting"||st.status==="training"){
+      $("secure").checked=!!st.secure;S.pick=st.rounds;resetRun("live",st.rounds,!!st.secure);
+      S.status=st.status;S.keyS=st.key_setup_seconds;S.runStart=performance.now()-1000*(st.elapsed||0);
+      (st.history||[]).forEach(h=>{applyRound(h);S.lastQueued=h.round});
+      setPhase(restPhase());
+    }
+  }catch(e){showError("The demo server is not answering","Start it again with: python app/live/server.py",false)}
+  setInterval(poll,1000);
+  requestAnimationFrame(frame);
+  if(location.search==="?replay"&&S.mode==="idle")startReplay();   /* open /?replay to go straight into the replay */
+}
+boot();
+}
+</script>
+</body>
+</html>

@@ -3,7 +3,8 @@
     streamlit run app/dashboard.py
 
 Reads the artefacts in results/final (it never retrains anything, except the optional
-short Flower run on the "Live demo" page, which writes to results/final/live_demo).
+short Flower run on the "Live demo" page, which writes to results/final/live_demo through
+experiments/live_demo.py and never loads the frozen hold-out).
 """
 import os
 import subprocess
@@ -761,10 +762,15 @@ def demo_page():
         live_run()
 
 
+SECURE_ARMS = ('baseline_dp_fedavg', 'component1_only')   # size-weighted averaging; the others need each bank's statistic
+
+
 def live_run():
     st.markdown('<p class="answer">Start a short federation on this machine. Five Flower SuperNodes train with differential '
                 'privacy while the chart and the privacy ledger update after every round. Each run takes about a minute '
                 'per round plus a minute to start.</p>', unsafe_allow_html=True)
+    note('The demo never loads the frozen final test period: the chart shows the shared model on the banks\' validation '
+         'data, and demo runs are never used as results.')
     sel = selected()
     out = os.path.join(RES, 'live_demo')
     state = st.session_state
@@ -773,17 +779,24 @@ def live_run():
     arm = c1.selectbox('Arm', MAIN_ARMS, format_func=lambda a: C.ARM_SHORT[a], disabled=running)
     rounds = c2.slider('Rounds', 2, 6, 3, disabled=running)
     seed = c3.number_input('Seed', 0, 99, 0, disabled=running)
+    secure = st.toggle('Secure aggregation: the server sees only the sum of the banks\' updates', value=False,
+                       disabled=running or arm not in SECURE_ARMS,
+                       help='Available for arms that average by bank size. Uncertainty weighting needs each bank\'s '
+                            'own statistic, so it cannot run with masked uploads.')
+    secure = secure and arm in SECURE_ARMS
     if not running and st.button('Start the federation', type='primary'):
-        cfg = os.path.join(ROOT, 'experiments', 'configs', f'{arm}.yaml')
-        cmd = [sys.executable, '-u', os.path.join(ROOT, 'experiments', 'run_flower.py'), '--config', cfg, '--seed', str(seed),
-               '--rounds', str(rounds), '--results', out, '--name', f'demo_{arm}', '--force',
-               '--data', sel.get('data_dir', 'data/final/pca72'), '--max-grad-norm', str(sel.get('max_grad_norm', 1.0))]
-        if arm in ('component1_only', 'full_system_benign') and sel.get('lambda_star') is not None and arm == 'full_system_benign':
+        name = f"demo_{arm}{'_secure' if secure else ''}"
+        cmd = [sys.executable, '-u', os.path.join(ROOT, 'experiments', 'live_demo.py'), '--arm', arm, '--seed', str(seed),
+               '--rounds', str(rounds), '--results', out,
+               '--data', sel.get('data_dir', 'data/final/full'), '--max-grad-norm', str(sel.get('max_grad_norm', 1.0))]
+        if arm == 'full_system_benign' and sel.get('lambda_star') is not None:
             cmd += ['--lambda-adapt', str(sel['lambda_star'])]
+        if secure:
+            cmd.append('--secure')
         env = dict(os.environ, PYTHONPATH=ROOT, PYTHONUTF8='1', PYTHONWARNINGS='ignore', OMP_NUM_THREADS='1')
         os.makedirs(out, exist_ok=True)
-        state['log_path'] = os.path.join(out, f'demo_{arm}_stdout.log')
-        state['run_dir'] = os.path.join(out, f'demo_{arm}', f'seed_{seed}')
+        state['log_path'] = os.path.join(out, f'{name}_stdout.log')
+        state['run_dir'] = os.path.join(out, name, f'seed_{seed}')
         state['proc'] = subprocess.Popen(cmd, cwd=ROOT, env=env, stdout=open(state['log_path'], 'w'), stderr=subprocess.STDOUT)
         state['started'] = time.time()
         st.rerun()
@@ -798,13 +811,17 @@ def live_run():
                 x=alt.X('round:Q', axis=alt.Axis(tickMinStep=1)), y=alt.Y('validation AP:Q', scale=alt.Scale(zero=False)),
                 tooltip=['round:Q', alt.Tooltip('validation AP:Q', format='.4f')]).properties(title='Global model after each round'), height=240))
             last = hist[-1]
+            sa_info = last.get('secure_aggregation')
+            if sa_info:
+                note(f"Secure aggregation on: each bank uploaded one masked vector of {sa_info['bytes_per_upload']:,} bytes, "
+                     f"and the server could read only their sum.")
             if last.get('clients'):
                 st.dataframe(pd.DataFrame([{'bank': c['client'], 'rows': c['n_train'], 'ε spent': c.get('epsilon'),
                                             'noised uncertainty': c.get('uncertainty'), 'weight': (last.get('weights') or last['size_weights'])[i]}
                                            for i, c in enumerate(last['clients'])]), hide_index=True, width='stretch')
         if os.path.exists(state.get('log_path', '')):
             lines = [l.rstrip() for l in open(state['log_path'], encoding='utf-8', errors='ignore')
-                     if l.startswith('[') and ('val AUC-PR' in l or 'done' in l or 'Flower' in l)]
+                     if l.startswith('[') and ('val AUC-PR' in l or 'done' in l or 'Flower' in l or 'secure' in l)]
             if lines:
                 st.code('\n'.join(lines[-12:]), language=None)
         if running:
