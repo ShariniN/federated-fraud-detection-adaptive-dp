@@ -10,3 +10,11 @@ Recorded as they happen. None involves the test window.
    applied once, after all 72 runs were complete.
 2. **26 Dec 2026.** A second protocol for the same test window was recorded before any label was
    read; see the amendment at the end of `PROTOCOL.md`.
+3. **26 Dec 2026, confirmation stage.** The federated run of the selected configuration
+   (`fed_fraud_mlp_b1024_lr0.003_r40`), seed 12, failed at start-up: the secure-aggregation key
+   exchange received no replies because the simulated banks had not started ("secure key setup: 0
+   replies, 0 errors", `logs/fed_confirm.log`), while three federations were running on the laptop
+   at once. No model was written. The first verification therefore failed (152/154 checks: seed 12
+   missing). The run was repeated with the same setting and seed (`logs/fed_confirm_rerun.log`),
+   the scoring jobs of seed 12 were completed, and verification was run again. No label had been
+   read at any point.
