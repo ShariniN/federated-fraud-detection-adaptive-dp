@@ -1,0 +1,87 @@
+{
+  "ledger_version": 2,
+  "training_transactions": {
+    "guarantee": "(epsilon, delta)-DP",
+    "epsilon_max_over_banks": 2.994236873154173,
+    "delta": 1e-07,
+    "mechanism": "DP-SGD: per-sample clipping (bound <= C), Gaussian noise sigma_k * C, Poisson sampling, Opacus RDP accountant per bank over all rounds",
+    "adjacency": "add or remove one transformed training transaction"
+  },
+  "validation_transactions": {
+    "guarantee": "not released",
+    "epsilon_total": 0.0,
+    "note": "no bank sends anything computed from its validation fold"
+  },
+  "federated_monitoring": "disabled",
+  "unit": "one transaction in the stated role; not a customer-level guarantee (a customer may have many transactions, possibly at several banks)",
+  "conditional_on": [
+    "preprocessing (imputer medians, frequency maps, Yeo-Johnson, scaler, optional PCA) fitted centrally on the pooled training rows of all banks",
+    "the fixed bank assignment and fold roles",
+    "public shard sizes and validation-fold sizes"
+  ],
+  "offline_evaluator_reads": [
+    "every bank's validation fold (per-round monitoring, thresholds)",
+    "every bank's test fold (local_eval.json)",
+    "the chronological hold-out (holdout.json, summary.json)"
+  ],
+  "unaccounted": [
+    "central preprocessing fit",
+    "offline evaluator outputs (metrics, thresholds, checkpoints)",
+    "conformal quantiles (calibration folds)"
+  ],
+  "dp_sgd_epsilon_max": 2.994236873154173,
+  "dp_sgd_delta": 1e-07,
+  "uncertainty_release_epsilon_total": 0.0,
+  "per_client": [
+    {
+      "client": 0,
+      "n_train": 234714,
+      "batch": 1024,
+      "q": 0.004347826086956522,
+      "sigma": 0.894775390625,
+      "steps": 4600,
+      "epsilon": 2.9905513710372307,
+      "delta": 1e-07
+    },
+    {
+      "client": 1,
+      "n_train": 32702,
+      "batch": 1024,
+      "q": 0.03125,
+      "sigma": 1.66015625,
+      "steps": 640,
+      "epsilon": 2.9925494371732,
+      "delta": 1e-07
+    },
+    {
+      "client": 2,
+      "n_train": 193094,
+      "batch": 1024,
+      "q": 0.005291005291005291,
+      "sigma": 0.931396484375,
+      "steps": 3780,
+      "epsilon": 2.994236873154173,
+      "delta": 1e-07
+    },
+    {
+      "client": 3,
+      "n_train": 209481,
+      "batch": 1024,
+      "q": 0.004878048780487805,
+      "sigma": 0.91552734375,
+      "steps": 4100,
+      "epsilon": 2.993608603182126,
+      "delta": 1e-07
+    },
+    {
+      "client": 4,
+      "n_train": 5675,
+      "batch": 1024,
+      "q": 0.16666666666666666,
+      "sigma": 3.505859375,
+      "steps": 120,
+      "epsilon": 2.9934977239726046,
+      "delta": 1e-07
+    }
+  ]
+}
