@@ -1,37 +1,84 @@
-# Uncertainty-aware differential privacy for federated banking fraud detection
+# Differentially private federated fraud detection with binned inputs
 
 Final-year project (BSc (Hons) Software Engineering). Five simulated banks train one fraud
-detector together with the **Flower** federated-learning framework. In the federated protocol a
-bank sends only its model update, accounting metadata and, in two of the arms, one noised
-statistic. Each bank's training transactions are protected by differential privacy (ε ≤ 3 per
-transaction at δ = 10⁻⁷ in the final comparison). The shared preprocessing was fitted centrally on
-the pooled training rows and lies outside that guarantee (see "Privacy scope"). The project tests
-two uncertainty-driven additions to private federated averaging:
+detector together with the **Flower** federated-learning framework. In the federated protocol a bank
+never sends its transactions. Each bank's training rows are protected by differential privacy, and
+secure aggregation lets the server see only the banks' combined model update. Accounting details such
+as each bank's row count are still sent in clear.
 
-* **Component 1 - uncertainty-adaptive clipping.** In DP-SGD every per-sample gradient is clipped
-  to a bound C and Gaussian noise σC is added to the sum. Here a sample's bound is
-  C·((1−λ) + λ·u), where u is its conformal (LAC) non-conformity score, one minus the probability
-  of its true class. Confident rows (mostly legitimate) are clipped tighter, so rows the model finds
-  hard (often fraud) carry a larger share of every noisy update. The bound never exceeds C, so the
-  privacy accounting is unchanged.
-* **Component 2 - uncertainty-weighted aggregation.** Each bank releases a Laplace-noised mean
-  uncertainty of its validation rows; the server weights bank updates by size divided by that
-  uncertainty plus a floor.
+## Main result
 
-The final four-arm comparison and its conclusions are in
-[`results/final/protocol_delta1e-7/FINAL_REPORT.md`](results/final/protocol_delta1e-7/FINAL_REPORT.md)
-and in a dashboard. The answers to the midpoint viva points (three models, preprocessing
-alternatives, splits, float precision) are in `results/revised/VERIFIED_RESULTS.md`, on the
-earlier 72-component pipeline. The conformal review tier and the privacy attacks were also run on
-that pipeline only. The final report lists what each stage covers.
+**FedBin** is the project's proposed method. Each continuous input is split into 32 equal-width
+bins, and a logistic regression on those bins is trained with private federated averaging
+(DP-FedAvg) and secure aggregation.
+
+On the synthetic Bank Account Fraud (BAF) data, binning the inputs raised the private federated model's
+average precision (AP) by 0.03 to 0.04 against the same model on unbinned inputs, and by 0.03 to
+0.05 against the neural-network benchmark. The accounted privacy budget was the same: ε ≤ 3 per
+bank at δ = 10⁻⁷.
+
+Test-window AP over all five banks, mean of 10 seeds:
+
+| Data | FedBin | Same model, unbinned inputs | Benchmark (neural network, DP-FedAvg) | Gain over the benchmark |
+|---|---|---|---|---|
+| Base | 0.1674 | 0.1235 | 0.1212 | +0.0462 |
+| Variant I (replication) | 0.1471 | 0.1034 | 0.1014 | +0.0457 |
+| Variant II (replication) | 0.1713 | 0.1436 | 0.1392 | +0.0321 |
+
+- FedBin was ahead of the benchmark in 10 of 10 seeds on all three files. The Holm-adjusted p is
+  0.0117 on Base and 0.0039 on each variant.
+- The protocols were written before the test labels were opened, and each study opened them once.
+  For the two variants every setting was frozen in advance.
+- When 2% of transactions are flagged, FedBin catches 834.6 of the 2,878 frauds on Base, against
+  701.7 for the benchmark (means over seeds).
+
+Sources: [FedBin on Base](results/final/protocol_baf_binned/RESULTS.md),
+[the benchmark study](results/final/protocol_baf/RESULTS.md) and
+[the replication](results/final/protocol_baf_replication/RESULTS.md).
+
+### What this does not show
+
+- **The data is synthetic.** All three files come from one generator, so the gain may depend on it.
+- **FedBin was not tested on IEEE-CIS.** That data's test rows had already been used by the earlier
+  studies below.
+- **Non-private trees trained on all banks' pooled data still score higher:** 0.1790 on Base,
+  0.1622 on Variant I and 0.1909 on Variant II.
+- **The parts are not new.** Uniform bins in private federated models
+  ([Maddock et al. 2022](https://arxiv.org/abs/2210.02910)), private federated logistic regression
+  on card fraud ([Byrd and Polychroniadou 2020](https://arxiv.org/abs/2010.05867)) and bin-based
+  encodings for neural networks ([Gorishniy et al. 2022](https://arxiv.org/abs/2203.05556)) are all
+  published. The contribution is the combination, its verified implementation and its measured
+  effect.
+- **The benchmark network was not given the same bins in these tests.** An exploratory check on
+  validation data is set out in [`baf_mlp_bins/PLAN.md`](results/final/baf_mlp_bins/PLAN.md).
+- **Some information is outside the privacy budget:** the shared preprocessing, the banks' sizes and
+  the tuning. See "Privacy scope".
+
+## All studies
+
+| Study | Data | Outcome | Folder in `results/final/` |
+|---|---|---|---|
+| FedBin against the benchmark | BAF Base | positive, +0.0462 AP | `protocol_baf_binned` |
+| Replication with frozen settings | BAF Variants I and II | held on both | `protocol_baf_replication` |
+| Combining a bank's own model with the shared one | BAF Base | no gain | `protocol_baf` |
+| Uncertainty-aware clipping and weighting | IEEE-CIS | no reliable gain over DP-FedAvg | `protocol_delta1e-7` |
+| Tuned adaptive clipping, 10 new seeds | IEEE-CIS | no significant effect, with an explanation | `protocol_pivot` |
+| Does a small bank gain from joining? | IEEE-CIS | beats training privately alone, but not the bank's own non-private trees | `protocol_federation_benefit` |
+| Combining a bank's own model with the shared one | IEEE-CIS | inconclusive | `protocol_personalisation` |
+| Secure aggregation | IEEE-CIS | exact aggregate, ε unchanged, 65/65 checks | `protocol_secure_aggregation` |
+| Post-quantum key exchange | BAF Base | exact aggregate, ε unchanged, 80/80 checks | `protocol_pq_secure_aggregation` |
+
+The project began with the uncertainty-aware ideas on IEEE-CIS. FedBin came later, from pilot runs
+on the BAF data.
 
 ## What is in the repository
 
 ```
 src/
-  preprocessing/   explore-transform-load pipeline: chronological split, imputation with missing flags,
+  preprocessing/   IEEE-CIS pipeline: chronological split, imputation with missing flags,
                    frequency encoding, Yeo-Johnson + scaling, PCA (optional), bank partitioning
   federated/       flower_engine.py   Flower ServerApp, ClientApp and strategy (the framework)
+                   secure_aggregation.py   pairwise masks; X25519 or hybrid post-quantum key exchange
                    client.py          one bank: local DP-SGD, accountant, uncertainty release
                    server.py          aggregation rules (size, uncertainty, clipped, trimmed mean, median)
                    common.py          configuration, research evaluator, EMA denoising, privacy ledger
@@ -41,12 +88,10 @@ src/
   attacks/         membership inference (loss attack, offline LiRA), gradient inversion
   models/          FraudMLP, logistic regression, TabularResNet
 flower_app/        the packaged Flower App (flwr run flower_app)
-experiments/       every experiment; run_all.py runs the whole final phase
-app/               Streamlit dashboard
-results/final/     final-phase results; protocol_delta1e-7/ holds the final comparison (PROTOCOL.md,
-                   FINAL_REPORT.md, RESULTS_TABLES.md, VERIFICATION.json)
-docs/              reviews of the 480-feature experiment, the work order, and the midpoint comments
-                   (SUPERVISOR_FEEDBACK.md; FINAL_REPORT.md records which of its evidence exists)
+experiments/       every experiment; the baf_*.py scripts are the Bank Account Fraud studies
+app/               Streamlit dashboard and the live presentation demo
+results/final/     one folder per study, with its protocol, results, checks and run records
+docs/              SUPERVISOR_FEEDBACK.md, the midpoint comments
 tests/             unit tests (python -m unittest discover -s tests)
 ```
 
@@ -58,17 +103,18 @@ midpoint and revision stages.
 ```mermaid
 flowchart LR
     subgraph Bank["each bank = one Flower SuperNode (ClientApp)"]
-        D[local folds: train / validation / calibration / test] --> T[DP-SGD with uncertainty-adaptive clipping]
+        D[local training rows] --> B[32 fixed equal-width bins per continuous input]
+        B --> T[DP-SGD: clip each row's gradient, add noise]
         T --> A[RDP accountant kept in Flower node state]
-        T --> U[Laplace-noised uncertainty statistic]
+        T --> M[secure aggregation: mask the update]
     end
-    T -- clipped, noised update --> S[Flower ServerApp: FraudStrategy]
-    U -- noised statistic --> S
+    M -- masked, noised update --> S[Flower ServerApp: FraudStrategy]
     S -- global model --> T
-    S --> E[EMA of global models: noise removal by post-processing]
-    S --> R[research evaluator: validation each round, hold-out at the end]
-    R --> C[conformal review tier: approve / block / analyst]
+    S --> R[research evaluator: validation each round]
 ```
+
+The IEEE-CIS studies use the same framework without the binning step. Some of their arms add
+uncertainty-adaptive clipping and a noised uncertainty statistic.
 
 The **pipeline** is the offline data path (`src/preprocessing/pipeline.py`). The **framework** is the
 federated system built on Flower 1.30's Message API: `FraudStrategy` subclasses
@@ -80,17 +126,64 @@ composes over rounds although Flower re-creates client objects each round.
 ## Setup
 
 1. Python 3.12 and `pip install -r requirements.txt` (CPU is enough; a run takes minutes).
-2. Put the two labelled IEEE-CIS competition files in `data/raw/`:
-   `train_transaction.csv` and `train_identity.csv`.
+2. Bank Account Fraud: download the suite from its Kaggle page and check the licence there. Put
+   `Base.csv` in `data/baf/`, and `Variant_I.csv` and `Variant_II.csv` in `data/baf/variants/`. The
+   data is not included here. Paper: [Jesus et al. 2022](https://arxiv.org/abs/2211.13358).
+3. IEEE-CIS, for the earlier studies: put the two labelled competition files,
+   `train_transaction.csv` and `train_identity.csv`, in `data/raw/`.
 
-## Final comparison
+## Reproduce the FedBin studies
 
-A follow-up pivot study, `results/final/protocol_pivot/REPORT.md`, tested adaptive clipping on
-borderline fraud after tuning on validation, with 10 fresh seeds. It found no significant effect.
-It also explains why: per-sample gradient norms already scale with the uncertainty score; the
-weighting statistic measures fraud prevalence; and SMOTE's privacy guarantee is void for real
-frauds. To re-verify the four-arm runs below, restore
-`results/final/protocol_delta1e-7/training_code_488628dd.zip` first.
+Each bank is one value of `device_os`. Months 0 to 4 are training data, month 5 is validation, and
+months 6 and 7 are the sealed test window.
+
+```powershell
+python experiments/baf_prepare.py                            # five banks; the test window is stored separately
+python experiments/baf_binned.py prepare                     # binned training and validation folds
+python experiments/baf_binned.py fed --config 4 --seeds 0-2  # one of the 12 settings (0 to 11)
+python experiments/baf_replication.py prepare                # variant folds, without rows that duplicate Base
+python experiments/baf_replication.py queue                  # the replication's runs, one at a time, resumable
+```
+
+The full command order is at the top of `baf_study.py`, `baf_binned.py` and `baf_replication.py`.
+Before repeating a study:
+
+- Use a copy of the repository. Finished runs are skipped, and `verify` and `analyse` overwrite the
+  recorded files.
+- Expect small differences, because the privacy noise is drawn fresh in every run.
+- Do not test a new idea on these test windows. All three have been read.
+
+## Earlier studies on IEEE-CIS
+
+These tested two uncertainty-driven additions to private federated averaging:
+
+* **Component 1 - uncertainty-adaptive clipping.** In DP-SGD every per-sample gradient is clipped
+  to a bound C and Gaussian noise σC is added to the sum. Here a sample's bound is
+  C·((1−λ) + λ·u), where u is its conformal (LAC) non-conformity score, one minus the probability
+  of its true class. The bound never exceeds C, so the privacy accounting is unchanged.
+* **Component 2 - uncertainty-weighted aggregation.** Each bank releases a Laplace-noised mean
+  uncertainty of its validation rows; the server weights bank updates by size divided by that
+  uncertainty plus a floor.
+
+Neither helped reliably. `results/final/protocol_pivot/REPORT.md` tested tuned adaptive clipping on
+borderline fraud with 10 fresh seeds, found no significant effect, and explains why:
+
+- per-sample gradient norms already scale with the uncertainty score, so the new bound adds little;
+- the weighting statistic measures how common fraud is at a bank;
+- SMOTE voids the privacy guarantee for real frauds.
+
+The answers to the midpoint viva points (three models, preprocessing alternatives, splits, float
+precision) are in `results/revised/VERIFIED_RESULTS.md`, on the earlier 72-component pipeline. The
+conformal review tier and the privacy attacks were run on that pipeline only.
+
+The hold-out of this dataset is now frozen: no further model is tuned on it or tested against it.
+The IEEE-CIS commands below are kept as the record of how the runs were made.
+
+### Final comparison
+
+The conclusions are in
+[`FINAL_REPORT.md`](results/final/protocol_delta1e-7/FINAL_REPORT.md). To re-verify these runs,
+restore `results/final/protocol_delta1e-7/training_code_488628dd.zip` first.
 
 Four arms: A DP-FedAvg, B adaptive clipping, C uncertainty weighting and D both components. All
 use the 480-feature data, the same banks and folds, seeds 0-2, 20 rounds through Flower, C = 1,
@@ -121,9 +214,9 @@ Remove-Item Env:FYP_RESULTS_ROOT
 python experiments/final_protocol_tables.py
 ```
 
-## Reproduce everything
+### The IEEE-CIS plan
 
-`run_all.py` is the full final-phase plan. It was not completed. Of its stages, only these have
+`run_all.py` is the full final-phase plan for IEEE-CIS. It was not completed. Of its stages, only these have
 results:
 - preprocessing and exploratory analysis;
 - representation and clipping selection;
@@ -209,7 +302,7 @@ The demo uses the same hold-out-free launcher as the dashboard tab. A demo run w
 `results/final/live_demo` (ignored by git) and is never used as a result. The server listens on
 127.0.0.1 only and uses the standard library only. Tests: `tests/test_live_demo.py`.
 
-## Evaluation protocol
+## Evaluation protocol of the IEEE-CIS comparison
 
 * Chronological split: the earliest 90% of transactions form the five banks (70% train, 10%
   validation, 5% conformal calibration, 15% local test, roles assigned before any fitting); the
@@ -239,7 +332,7 @@ different neighbouring relations. They are not combined into one number. Each ru
 
 | Data role | What a bank sends to the server | Guarantee |
 |---|---|---|
-| Training transactions | model weights after local DP-SGD; shard size, σ, sampling rate, steps, ε, round, wall time | (ε, δ)-DP per bank: Opacus RDP accounting over all local steps and rounds, add/remove adjacency, Poisson sampling, fresh noise. Final comparison: ε ≤ 3 at δ = 10⁻⁷ (≤ 1/(10·n) for every bank) |
+| Training transactions | model weights after local DP-SGD; shard size, σ, sampling rate, steps, ε, round, wall time | (ε, δ)-DP per bank: Opacus RDP accounting over all local steps and rounds, add/remove adjacency, Poisson sampling, fresh noise. IEEE-CIS final comparison and the Bank Account Fraud studies: ε ≤ 3 at δ = 10⁻⁷ (≤ 1/(10·n) for every bank) |
 | Validation transactions, uncertainty-weighted arms (C, D) | one Laplace-noised mean LAC score per round | pure ε-DP, ε_u per round with basic composition (20 × 0.05 = 1.0); replacement adjacency with the fold size m treated as public (the C2/D2 variants, implemented but not run, use the legitimate-row count as m) |
 | Validation transactions, other arms | nothing | not released |
 | Validation transactions, if Flower federated evaluation is on | un-noised AP and ROC-AUC every round | **none**; disabled in the final comparison |
@@ -269,9 +362,16 @@ Its assumptions:
 - accounting metadata, and the count of clipped values, are still sent in clear;
 - size-weighted averaging only.
 
+`secure_agg='hybrid'` adds ML-KEM-768 to the X25519 key exchange, so recorded traffic stays
+protected if X25519 is later broken by a quantum computer. It adds about 17 KB of key-setup traffic
+per run (`results/final/protocol_pq_secure_aggregation/`, 80 of 80 checks). The library is a
+pure-Python research implementation and is not suitable for production.
+
 Outside every guarantee:
 - **Preprocessing:** imputer medians, frequency maps, Yeo-Johnson λs and scaler moments were
   fitted centrally on all banks' pooled training rows before the federation.
+- **Bank sizes and tuning:** each bank's training-row count is sent in clear, and settings were
+  chosen by comparing validation scores without spending any budget.
 - **The offline research evaluator:** in the simulation, the server process reads every bank's
   validation and test folds and the hold-out, to compute monitoring curves, thresholds,
   `local_eval.json` and `holdout.json`.
@@ -285,19 +385,25 @@ voids the per-transaction bound.
 
 Runs made before 6 Dec 2026 used ledger version 1, which reported a single `per_transaction_epsilon`
 at δ = 10⁻⁵. The representation-selection runs also sent validation fraud counts, and seed 0 of the
-two PCA runs sent training diagnostics. See `results/final/federated/dataset_selection/ERRATUM.md`
-and `docs/CLAUDE_REVIEW.md`.
+two PCA runs sent training diagnostics. See `results/final/federated/dataset_selection/ERRATUM.md`.
 
 ## Limitations
 
-* The banks are simulated by partitioning one public dataset; the shared preprocessing fit is
+* The banks are simulated by partitioning public datasets; the shared preprocessing fit is
   centralised and outside the privacy accountant.
-* The hold-out period was inspected during the midpoint study; the final protocol fixes every
+* The Bank Account Fraud results cover one synthetic generator, one way of forming the banks and 51
+  inputs.
+* The IEEE-CIS hold-out period was inspected during the midpoint study; the final protocol fixes every
   choice on validation data, but a fresh later window would strengthen claims about future data.
 * Conformal coverage is guaranteed only for exchangeable data; the hold-out is later in time and
   its coverage is reported empirically.
 * Benchmark runs use ordinary pseudo-random generators, not a cryptographically secure source,
   and do not establish deployment-grade privacy.
+
+## Note on the record
+
+On 1 January 2027 the Windows account name in file paths was replaced by `<user>` in 12 log files.
+Nothing else in those logs changed.
 
 ## Literature benchmark
 

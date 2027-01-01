@@ -48,3 +48,8 @@ out of entry 3.
   (exit 0). Verification passed 109/109 checks at 12:03. `analyse` ran once, at 12:04:03, with the
   same interpreter. The run summaries record only the Flower version (1.30.0), so the interpreter
   match rests on the stack being installed in this one Python only.
+
+## Note on the log files, 1 January 2027
+
+The Windows account name in file paths was replaced by `<user>` in the two `stdout.log` files cited in
+entries 1 and 2. Nothing else in them changed, and no result or check reads them.
