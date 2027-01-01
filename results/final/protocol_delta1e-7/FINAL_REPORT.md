@@ -250,15 +250,15 @@ final federated runs.
 
 4. **The guarantees are per transaction, not per customer.** 61% of pre-hold-out rows belong to
    customers whose transactions sit in two or more banks, and one customer has up to 267 training
-   rows (`docs/CLAUDE_REVIEW.md`, S4 and P5).
+   rows.
 5. **The preprocessing fit is centralised**, and every guarantee is conditional on it.
 6. **The offline evaluator reads every bank's folds.** It produces research artefacts that no
    guarantee covers.
 7. **The hold-out was inspected during the midpoint study.** Every choice in this protocol was
    made on validation data, but a later time window would give a cleaner test.
 8. **Within-period folds share customers.** 81% of validation frauds share an approximate customer
-   key with a training row, against 24% in the hold-out (`docs/CLAUDE_REVIEW.md`, S3). The
-   hold-out, the only outcome reported here, is mostly new customers.
+   key with a training row, against 24% in the hold-out. The hold-out, the only outcome reported
+   here, is mostly new customers.
 9. **The selection-stage runs disclosed more than their ledgers state.**
    - All six representation-selection runs sent validation fraud counts.
    - Seed 0 of both PCA runs sent training diagnostics.
