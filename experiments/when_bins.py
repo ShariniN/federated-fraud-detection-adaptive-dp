@@ -477,7 +477,8 @@ def reading(R):
     big, small = R['R3', 'width-32'], R['R4', 'width-32']
     d = np.array(big['tuned']['log_ratio_draws']) - np.array(small['tuned']['log_ratio_draws'])
     a, b = sign(big['tuned']), sign(small['tuned'])
-    word = ('not reproduced: bins do not win on R3' if a != 'bins win' else 'crossover' if b == 'bins lose'
+    word = ('none: a cell is uninformative' if big.get('uninformative') or small.get('uninformative')
+            else 'not reproduced: bins do not win on R3' if a != 'bins win' else 'crossover' if b == 'bins lose'
             else 'shrinks without crossover' if Q(d)[0] > 0 else 'no change shown')
     return {'R3': a, 'R4': b, 'difference in log ratio, R3 minus R4': [big['tuned']['log_ratio'] - small['tuned']['log_ratio'], *Q(d)], 'reading': word}
 

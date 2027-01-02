@@ -98,6 +98,7 @@ class TestWhenBins(unittest.TestCase):
         assert say(cell(.5, .1), cell(.1, .01)) == 'shrinks without crossover'
         assert say(cell(.3, .1), cell(.3, .1)) == 'no change shown'
         assert say(cell(.05, .1), cell(-.3, .1)).startswith('not reproduced')
+        assert say(cell(.3, .1), dict(cell(-.3, .1), uninformative=True)).startswith('none')
 
 
 if __name__ == '__main__':

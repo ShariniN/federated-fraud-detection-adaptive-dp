@@ -77,7 +77,7 @@ there are enough frauds to learn the bins at all.
 For each cell, over seeds: **gain** = tuned AP with bins minus tuned AP without, and **log ratio** = ln(AP with bins / AP without). 95%
 intervals resample scoring rows (200 shared draws) and seeds, at the chosen rates. They are not corrected for the number of cells. "Bins win"
 or "bins lose" means the interval of the gain is above or below zero; anything else is "unclear". A cell where the AP without bins is under 1.5 times the
-fraud rate is "uninformative", because both models are close to guessing.
+fraud rate is "uninformative", because both models are close to guessing. If R3 or R4 is uninformative, there is no main reading.
 
 ## Stage 1 (10 seeds)
 
