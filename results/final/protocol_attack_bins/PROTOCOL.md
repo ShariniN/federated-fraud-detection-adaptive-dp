@@ -8,6 +8,7 @@ Written and published on 2 January 2027, before any run of this protocol. No mod
    one row falls in has a weight that only that row can move.
 2. With the privacy used in this project (ε ≤ 3 per bank), is the attack close to guessing?
 3. Does the noise in our training code match the ε we report, as far as an attack can tell?
+4. Can a transaction be rebuilt from what its bank sends?
 
 An earlier test of the project's older network on IEEE-CIS (`results/attacks/table_mia.md`) found almost nothing even without privacy (AUC 0.51). An attack that finds nothing
 anywhere shows nothing, so this design has cases where it has to succeed.
@@ -42,6 +43,12 @@ anywhere shows nothing, so this design has cases where it has to succeed.
   - **Least ε.** From the clearest 10% of the guesses, the method of Steinke et al. (2023, corollary 5.4) gives a lower bound on the true ε with 95% confidence. δ is ignored in it,
     which moves it by less than 0.002.
 
+- **Part 3, rebuilding a transaction** (added the same afternoon, before any run). One gradient step at the starting weights, for 250 frauds and 250 honest transactions, with plain and binned
+  inputs. No model is trained. The attacker sees the sum of the clipped gradients and says which of the 32 bins each of the 18 inputs was in, by the most likely value given how common each bin is.
+  Five views: the transaction alone without privacy; among 1,023 rows the attacker does not know, without noise; among 1,023 rows the attacker knows exactly, without noise; the same with
+  this project's noise; and that last view repeated over a whole training (20 appearances, the noise of every step). The attacker is also told how strongly the row enters. The last view keeps the
+  gradient fixed, so it is a simplified stand-in for training, in the attacker's favour. Compared with always answering the most common bin.
+
 ## Readings, fixed now
 
 - **The attack works** if, without privacy and with bins, the planted rows are found with an AUC whose 95% interval is above 0.9 (bank 0's updates, own bins). If not, the whole of
@@ -54,6 +61,10 @@ anywhere shows nothing, so this design has cases where it has to succeed.
 - **The noise check can see a fault** if, with half of the noise, the whole AUC interval is above the ceiling, and with an eighth of it also the least ε is above 3.
   **Our code passes** if, with the right noise, the AUC interval is not wholly above the ceiling and the least ε is at most 3. If it does not pass, the reported ε is wrong somewhere:
   every other run stops until the cause is found.
+
+- **Rebuilding works** if, for the transaction alone and among known rows without noise, over 99% of the inputs are placed in the right bin. If not, part 3 is uninformative.
+- **The noise prevents rebuilding here** if, in both private views and for both kinds of input, the attacker does not do better than the most common bin (the 95% interval over transactions
+  of the difference is not above zero). Every view where it does better is named with its size.
 
 Intervals come from redrawing the attacked models. They leave out the choice of rows, the fitting of the curves and the single set of starting weights, so they are too narrow. Also
 reported: the share of rows caught at 1% and, where enough rows were out, at 0.1% false alarms; the planted and worst rows under privacy; each arm's average precision; the largest ε,

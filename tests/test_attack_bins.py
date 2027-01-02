@@ -68,6 +68,17 @@ class TestAttack(unittest.TestCase):
         order = np.r_[np.arange(80)[np.arange(80) % 8 != 3], np.arange(3, 80, 8)]
         np.testing.assert_allclose(s[3::8], ab._ratios(x[order], inside[order], 70))
 
+    def test_rebuilding(self):
+        prior = np.full((3, 32), 1 / 32)
+        true = np.array([0, 15, 31])
+        G = np.zeros((3, 32))
+        G[np.arange(3), true] = 0.3
+        np.testing.assert_array_equal(ab.likely_bins(G, 0.3, 0.0, prior, True), true)
+        x = -5 + (true + 0.5) * 10 / 32
+        np.testing.assert_array_equal(ab.likely_bins(0.3 * x, 0.3, 0.0, prior, None), true)
+        prior[:, 7] = 0.5                                                       # with a lot of noise the best guess is the common bin
+        np.testing.assert_array_equal(ab.likely_bins(G, 0.3, 50.0, prior, True), [7, 7, 7])
+
     def test_ceiling(self):
         from scipy.stats import norm
         self.assertAlmostEqual(ab.ceiling(1.0, 4.0, 16), norm.cdf(1 / math.sqrt(2)), delta=0.006)   # without sampling: mu = sqrt(steps) / sigma = 1

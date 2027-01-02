@@ -6,6 +6,7 @@ Plan: results/final/protocol_attack_bins/PROTOCOL.md (written before the first r
     python experiments/attack_bins.py facts       # how many rows of each kind are attacked; trains nothing
     python experiments/attack_bins.py run         # resumable
     python experiments/attack_bins.py report
+    python experiments/attack_bins.py rebuild     # part 3: rebuild a transaction from what its bank sends; trains nothing, about a minute
 
 Reads Bank Account Fraud's training folds (months 0 to 4) and, for usefulness only, its validation fold (month 5). Opens no test window.
 Logistic regression only, on `fast_dp_logreg.py`. WHEN_BINS_TEST_DIR is for practice on made-up folds only.
@@ -335,9 +336,80 @@ def report(args):
     sys.stdout.buffer.write(text.encode('utf-8'))
 
 
+# --------------------------------------------------------------------------- part 3: rebuilding a transaction
+
+def likely_bins(G, size, sd, prior, bins):
+    """The attacker's best guess of every input's bin from G, an (inputs, bins) or (inputs,) array of gradient differences. `size` is how strongly the
+    row enters G, which the attacker is told; `sd` is the noise; `prior` is how common each bin is. sd = 0 means no noise."""
+    sd = max(sd, 1e-3 * size)
+    if bins:
+        fit = G * size / sd ** 2
+    else:
+        fit = -(G[:, None] - size * (-5 + (np.arange(32) + 0.5) * 10 / 32)) ** 2 / (2 * sd ** 2)
+    return (fit + np.log(prior)).argmax(1)
+
+
+def rebuild(_):
+    """One clipped gradient step on 1,024 rows at the starting weights. The attacker sees the sum and must say which bin each of the target's 18 inputs is in."""
+    P, r, m = wb.pool(), np.random.default_rng([S, 3]), wb.N_CONT
+    X, y = P['X'], P['y']
+    prior = np.stack([np.bincount(c, minlength=32) + 1.0 for c in position(X[:, :m]).T])
+    prior /= prior.sum(1, keepdims=True)
+    size_of_bank, k = PARTS[1]['rows'], fl.steps_per_epoch(PARTS[1]['rows'], PARTS[1]['batch'])
+    sigma = fl.sigma_for(EPS, DELTA, size_of_bank, PARTS[1]['batch'], ROUNDS)
+    T = lambda i: fl.Table(X[i, :m], X[i, m:], y[i])
+    N, B = 250 if not wb.TEST else 30, PARTS[1]['batch']
+    targets = np.r_[r.choice(np.flatnonzero(y == 1), N, replace=False), r.choice(np.flatnonzero(y == 0), N, replace=False)]
+    true = position(X[targets, :m])
+    views = ('alone, no privacy', 'among 1,024 rows nobody knows, no noise', 'among 1,024 known rows, no noise', 'among 1,024 known rows, private, one step', 'known rows, private, the whole training')
+    share = {'always the most common bin': (prior.argmax(1) == true).mean(1)}
+    for name in ('none', 'bins'):
+        bins = ENC[name]
+        got = {v: [] for v in views}
+        W = None
+        for i in targets:
+            others = r.choice(len(X), B - 1, replace=False)
+            e, o = T(np.array([i])).encode(bins and bins[1]), T(others).encode(bins and bins[1])
+            W = fl.init_weights(e.dim, 0) if W is None else W
+
+            def grad(enc, lab, clip):
+                b = enc.batch(torch.arange(len(lab)))
+                R = torch.softmax(b.logits(W), 1)
+                R[torch.arange(len(lab)), lab] -= 1.0
+                if clip:
+                    R = R * (1.0 / (R.norm(dim=1) * torch.sqrt(b.sq + 1.0) + 1e-6)).clamp(max=1.0)[:, None]
+                G = b.grad(R)
+                d = (G[1] - G[0]).numpy().astype(np.float64)
+                return (d[:m * 32].reshape(m, 32) if bins else d[:m]), float(R[0, 1] - R[0, 0])
+            lab = torch.as_tensor(y[[i]].astype(np.int64))
+            free, s0 = grad(e, lab, False)
+            own, s1 = grad(e, lab, True)
+            crowd, _ = grad(o, torch.as_tensor(y[others].astype(np.int64)), True)
+            noise = lambda scale: r.normal(0, scale * sigma * math.sqrt(2), own.shape)   # the difference of two noisy rows of the gradient
+            for v, G, s, sd in ((views[0], free, s0, 0.0), (views[1], own + crowd, s1, 0.0), (views[2], own, s1, 0.0), (views[3], own + noise(1.0), s1, sigma * math.sqrt(2)),
+                                (views[4], ROUNDS * own + noise(math.sqrt(k * ROUNDS)), ROUNDS * s1, sigma * math.sqrt(2 * k * ROUNDS))):
+                guess = likely_bins(G * np.sign(s), abs(s), sd, prior, bins)
+                got[v].append((guess == true[np.flatnonzero(targets == i)[0]]).mean())
+        share.update({f'{name}: {v}': np.array(a) for v, a in got.items()})
+    base, g = share['always the most common bin'], np.random.default_rng([S, 12])
+    J = [g.integers(0, len(base), len(base)) for _ in range(1000)]
+    R = {k2: {'inputs right': float(v.mean()), 'better than the most common bin': [float((v - base).mean()), *(float(q) for q in np.quantile([(v - base)[j].mean() for j in J], (0.025, 0.975)))]} for k2, v in share.items()}
+    works = min(R[f'{n}: {v}']['inputs right'] for n in ('none', 'bins') for v in (views[0], views[2])) > 0.99
+    left = [k2 for k2, v in R.items() if 'private' in k2 and 'no privacy' not in k2 and v['better than the most common bin'][1] > 0]
+    os.makedirs(OUT, exist_ok=True)
+    with open(os.path.join(OUT, 'rebuild.json'), 'w') as f:
+        json.dump({'works where it should': works, 'private views that give something away': left, 'sigma': sigma, 'all': R}, f, indent=1)
+    text = (f'# Rebuilding a transaction\n\nPlan: `PROTOCOL.md`, part 3. {len(targets)} transactions, 18 inputs each, 32 possible bins.\n\n- works where it should: {works}\n'
+            f'- private views that do better than always guessing the most common bin: {left or "none"}\n\n| What the attacker sees | Inputs placed in the right bin | Better than the most common bin (95% interval) |\n|---|---|---|\n'
+            + '\n'.join(f"| {k2} | {v['inputs right']:.1%} | {v['better than the most common bin'][0]:+.1%} ({v['better than the most common bin'][1]:+.1%} to {v['better than the most common bin'][2]:+.1%}) |" for k2, v in R.items()) + '\n')
+    with open(os.path.join(OUT, 'REBUILD.md'), 'w', encoding='utf-8') as f:
+        f.write(text)
+    sys.stdout.buffer.write(text.encode('utf-8'))
+
+
 if __name__ == '__main__':
     ap_ = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap_.add_argument('command', choices=['facts', 'run', 'report'])
+    ap_.add_argument('command', choices=['facts', 'run', 'report', 'rebuild'])
     ap_.add_argument('--workers', type=int, default=5)
     a_ = ap_.parse_args()
     if wb.TEST:
