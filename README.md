@@ -36,11 +36,33 @@ Sources: [FedBin on Base](results/final/protocol_baf_binned/RESULTS.md),
 [the benchmark study](results/final/protocol_baf/RESULTS.md) and
 [the replication](results/final/protocol_baf_replication/RESULTS.md).
 
+### On real card data the gain did not carry over
+
+The same frozen settings were then tested once on the real European Credit Card dataset (275,663
+transactions, 473 frauds, 5-fold cross-validation, 10 seeds, ε ≤ 3 per run). **Binning made the private
+model worse there:**
+
+| Model | AP | FedBin minus this model | 97.5% interval |
+|---|---|---|---|
+| FedBin | 0.4831 | | |
+| Same model, unbinned inputs | 0.6712 | −0.1881 | −0.2248 to −0.1464 |
+| Benchmark (neural network, DP-FedAvg) | 0.6426 | −0.1595 | −0.2017 to −0.1161 |
+
+FedBin was behind in 10 of 10 seeds. Without privacy, at the same schedule, it was not behind (0.7640
+against 0.7454, two seeds), so the loss appears only under private training. One possible reason is that
+bins turn 29 weights into 928, each with its own noise, while each bank has about 76 training frauds and
+the inputs already suit a linear model. That explanation has not been tested. Sources:
+[results](results/final/protocol_real_data/ecc/RESULTS.md) and
+[the plan, published before the first run](results/final/protocol_real_data/PROTOCOL.md). In the results
+file, the pooled-tree row is not a true ceiling, because its settings came from BAF; the
+"share of the gap" line there has no meaning for that reason.
+
 ### What this does not show
 
-- **The data is synthetic.** All three files come from one generator, so the gain may depend on it.
-- **FedBin was not tested on IEEE-CIS.** That data's test rows had already been used by the earlier
-  studies below.
+- **That binning helps in general.** The gain was measured on synthetic data from one generator, and the
+  one real dataset tested so far shows a loss.
+- **Anything about FedBin on IEEE-CIS yet.** An exploratory check on that data's training and validation
+  rows is running. Its test rows had already been used by the earlier studies below.
 - **Non-private trees trained on all banks' pooled data still score higher:** 0.1790 on Base,
   0.1622 on Variant I and 0.1909 on Variant II.
 - **The parts are not new.** Uniform bins in private federated models
@@ -60,6 +82,7 @@ Sources: [FedBin on Base](results/final/protocol_baf_binned/RESULTS.md),
 |---|---|---|---|
 | FedBin against the benchmark | BAF Base | positive, +0.0462 AP | `protocol_baf_binned` |
 | Replication with frozen settings | BAF Variants I and II | held on both | `protocol_baf_replication` |
+| Test on real data with frozen settings | European Credit Card | negative, −0.1881 AP against the unbinned model | `protocol_real_data` |
 | Combining a bank's own model with the shared one | BAF Base | no gain | `protocol_baf` |
 | Uncertainty-aware clipping and weighting | IEEE-CIS | no reliable gain over DP-FedAvg | `protocol_delta1e-7` |
 | Tuned adaptive clipping, 10 new seeds | IEEE-CIS | no significant effect, with an explanation | `protocol_pivot` |

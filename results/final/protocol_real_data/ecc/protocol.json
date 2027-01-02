@@ -1,0 +1,189 @@
+{
+ "recorded": "2027-01-01 21:32",
+ "script_sha256": "062b067cfa6774d146bd33acd3ff66914c29e8900541507f50e53a5f63939bf7",
+ "protocol_sha256": "080a7ed7abd88419fc85839dfc1251be2ea9c43ab5c555c170ecde877cc493f3",
+ "helper_sha256": {
+  "baf_study": "acc1177d14a28f5c82ba48ce059acabdc13f41c14142c201f713e193e4b086d5",
+  "baf_mlp_bins": "50314f5aa69e8a64c74b4f166c29e1345a0c723c4df4bcb464fb72505ed91cfa",
+  "baf_binned": "59379816999e8d32ee7b8019a0a0be1a5f279cb2b81d803afedeced3d216efab"
+ },
+ "training_code_sha256": "3a669da7a4c641fb25574180313640347f9ca998f5629ff4b3311e5b139b715a",
+ "folds_sha256": "10b32640ebe45cc2f6f0aac8a38a7753ce41ff40628086f85838946028370f9e",
+ "arms": {
+  "fedbin": {
+   "model": "lr",
+   "view": "bin",
+   "lr": 0.003,
+   "rounds": 20,
+   "batch": 1024,
+   "private": true
+  },
+  "fedbin_003_40": {
+   "model": "lr",
+   "view": "bin",
+   "lr": 0.003,
+   "rounds": 40,
+   "batch": 1024,
+   "private": true
+  },
+  "fedbin_01_20": {
+   "model": "lr",
+   "view": "bin",
+   "lr": 0.01,
+   "rounds": 20,
+   "batch": 1024,
+   "private": true
+  },
+  "fedbin_noprivacy": {
+   "model": "lr",
+   "view": "bin",
+   "lr": 0.003,
+   "rounds": 20,
+   "batch": 1024,
+   "private": false
+  },
+  "lr": {
+   "model": "lr",
+   "view": "raw",
+   "lr": 0.003,
+   "rounds": 20,
+   "batch": 1024,
+   "private": true
+  },
+  "lr_003_40": {
+   "model": "lr",
+   "view": "raw",
+   "lr": 0.003,
+   "rounds": 40,
+   "batch": 1024,
+   "private": true
+  },
+  "lr_01_20": {
+   "model": "lr",
+   "view": "raw",
+   "lr": 0.01,
+   "rounds": 20,
+   "batch": 1024,
+   "private": true
+  },
+  "lr_4096_40": {
+   "model": "lr",
+   "view": "raw",
+   "lr": 0.003,
+   "rounds": 40,
+   "batch": 4096,
+   "private": true
+  },
+  "lr_noprivacy": {
+   "model": "lr",
+   "view": "raw",
+   "lr": 0.003,
+   "rounds": 20,
+   "batch": 1024,
+   "private": false
+  },
+  "mlp": {
+   "model": "fraud_mlp",
+   "view": "raw",
+   "lr": 0.003,
+   "rounds": 40,
+   "batch": 1024,
+   "private": true
+  },
+  "mlp_003_20": {
+   "model": "fraud_mlp",
+   "view": "raw",
+   "lr": 0.003,
+   "rounds": 20,
+   "batch": 1024,
+   "private": true
+  },
+  "mlp_01_20": {
+   "model": "fraud_mlp",
+   "view": "raw",
+   "lr": 0.01,
+   "rounds": 20,
+   "batch": 1024,
+   "private": true
+  },
+  "mlp_01_40": {
+   "model": "fraud_mlp",
+   "view": "raw",
+   "lr": 0.01,
+   "rounds": 40,
+   "batch": 1024,
+   "private": true
+  }
+ },
+ "study": {
+  "primary": [
+   "fedbin",
+   "lr",
+   "mlp"
+  ],
+  "seeds": [
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12
+  ],
+  "alternatives": [
+   "lr_003_40",
+   "lr_01_20",
+   "lr_4096_40",
+   "mlp_003_20",
+   "mlp_01_20",
+   "mlp_01_40"
+  ],
+  "fedbin_alternatives": [
+   "fedbin_003_40",
+   "fedbin_01_20"
+  ],
+  "noprivacy": [
+   "fedbin_noprivacy",
+   "lr_noprivacy"
+  ],
+  "alt_seeds": [
+   3,
+   4,
+   5
+  ],
+  "np_seeds": [
+   3,
+   4
+  ],
+  "splits": [
+   "cv0",
+   "cv1",
+   "cv2",
+   "cv3",
+   "cv4"
+  ],
+  "time_seeds": [
+   3,
+   4,
+   5,
+   6,
+   7
+  ]
+ },
+ "epsilon": 3.0,
+ "delta": 1e-07,
+ "max_grad_norm": 1.0,
+ "bins": 32,
+ "range": 5.0,
+ "min_gain": 0.02,
+ "interval_level": 0.975,
+ "bootstrap": 1000,
+ "tree": {
+  "lr": 0.05,
+  "leaves": 7,
+  "min_leaf": 100
+ }
+}
