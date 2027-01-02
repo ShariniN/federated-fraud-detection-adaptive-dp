@@ -1,6 +1,7 @@
 # When is binning worth it in private federated fraud detection?
 
-Written and published on 2 January 2027, before any run of this protocol. Codes such as F-0024 point to the project's research
+Written and published on 2 January 2027, before any run of this protocol (first version at midday; changed the same afternoon, still before any
+run, by adding explanation C and its control after the IEEE-CIS study was read). Codes such as F-0024 point to the project's research
 notes, which are not in this repository.
 
 ## Question
@@ -8,13 +9,17 @@ notes, which are not in this repository.
 With every setting frozen, 32 bins per input raised a private federated logistic regression's average precision (AP) by
 0.03 to 0.04 on Bank Account Fraud (BAF) and lowered it by 0.19 on the European Credit Card data. **What decides the sign?**
 
-Two explanations are tested against each other. Both can be wrong.
+Three explanations are tested. More than one can hold, and all can be wrong.
 
 - **A. Too few frauds under noise.** A bin's weight learns only from the rows in that bin, while a straight-line weight pools every
   row. Each weight gets the same noise either way, so bins have less signal for it. Bins should win with many frauds per
   bank and lose with few, on the same inputs.
 - **B. The pattern is already straight.** If fraud rises steadily along an input, a straight line captures it and bins can only lose. Bins
   should then lose on straight patterns at any number of frauds, and the number of frauds should not flip the sign on BAF's inputs.
+- **C. Bins only pick out special values.** Many inputs have one very common value, such as a filled-in blank. A bin can single it out and a
+  straight line cannot. A flag for that value would then give the same gain without any bins. On IEEE-CIS it did: bins gained 0.034 over no bins
+  and −0.001 over no bins plus flags (`../protocol_real_data/ieee/RESULTS.md`, exploratory). BAF's inputs already come with flags for missing
+  values, but one value still holds over half of the rows in 4 of its 18 binned inputs, and the flag control was never run there.
 
 **Status of the evidence.** Stages 1 and 2 are exploratory. They use month 5 of BAF Base, which also chose FedBin's settings, and
 the European result prompted the question. **The European card rows are not used anywhere here**, and nothing here can show why
@@ -29,6 +34,7 @@ All on BAF Base, trained on months 0 to 4 and scored on month 5, except the last
   +0.018 (bins, rate 0.01, seed 1); the other ten by at most 0.006.
 - A reviewer's fits without privacy: 0.1437 without bins and 0.1771 with 32 bins, a log ratio of +0.21.
 - A sketch of the calculation described below, and the calculation itself (`PREDICTIONS.json`). Neither trains a model.
+- The IEEE-CIS result above, and how often each BAF input takes its most common value (no labels used).
 - Three-fold cross-validated AP without privacy on months 0 to 4: 0.118 without bins, 0.144 with.
 
 An independent review of the first draft found that its go rule could pass without any change of sign, that two made-label cells could not
@@ -86,7 +92,9 @@ fraud rate is "uninformative", because both models are close to guessing.
 | SL1300, SL76 | made, straight, light tails | 44,000 | 1,300 and 76 | explanation B |
 
 On R4, SH76 and SL76 there are also 8 equal-width bins, 32 equal-frequency bins (edges from the training rows, so for utility only and not
-private), and training with clipping but no noise (not private).
+private), and training with clipping but no noise (not private). On R1, R3 and R4 there is also **no bins plus flags**: one extra input per
+continuous input that says whether it equals its most common training value. The values come from the training rows, so this is a control and not a
+private method.
 
 ### Readings, fixed now
 
@@ -101,6 +109,8 @@ private), and training with clipping but no noise (not private).
 
 **Other readings.**
 - **Explanation B** is supported if bins lose at both fraud counts for a tail, and contradicted if they do not lose at either.
+- **Explanation C** is supported on BAF if bins do not beat the flags on R3 (the interval of bins minus flags is not above zero), and contradicted if they
+  do. If both flags and bins beat no bins, and bins also beat flags, the gain is split between the two and both parts are reported.
 - **Rows or frauds:** C1 against R3 (more rows, same steps and noise) and C2 against C1 (fewer frauds, same share, steps and noise), by the interval of
   the difference in log ratio.
 - **Bin placement matters** if equal-frequency or 8-bin models differ from 32 equal-width bins by an interval that leaves out zero.
@@ -127,9 +137,10 @@ leaves out Adam and training to convergence, so only its direction and order are
 | B1300, B76 | −0.04, −0.21 |
 | SH1300, SH76 | −2.13, −3.78 |
 | SL1300, SL76 | −1.07, −3.37 |
+| Flags instead of bins, on R1, R3 and R4 | +0.01 each |
 
-So: bins win with many frauds on BAF, the sign at 76 frauds is close to a tie, 8 bins do better than 32 there, and bins lose clearly on straight
-patterns. The calculation is scored by its signs and its rank correlation with the measured log ratios, next to four simple rules: always
+So: bins win with many frauds on BAF, the sign at 76 frauds is close to a tie, 8 bins do better than 32 there, bins lose clearly on straight
+patterns, and flags add almost nothing on BAF, which speaks against explanation C there. The calculation is scored by its signs and its rank correlation with the measured log ratios, next to four simple rules: always
 bin, never bin, bin above 300 frauds per bank, and copy the sign found without privacy. The cells are related, so this is a description, not a test.
 
 ## Stage 2: the map

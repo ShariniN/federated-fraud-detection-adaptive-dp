@@ -61,6 +61,16 @@ class TestWhenBins(unittest.TestCase):
         assert len(np.unique(pos[X[:, 2] == -1.0, 2])) == 1
         assert np.array_equal(V.encode(bins).pos.numpy(), banks[0].encode(bins).pos.numpy())
 
+    def test_flags_mark_the_most_common_value_and_add_no_bins(self):
+        X = np.array([[0.5, 1.0], [0.5, 2.0], [0.1, 2.0], [0.5, 3.0]], np.float32)
+        rest = np.ones((4, 1), np.float32)
+        t = fl.Table(X, rest, np.zeros(4, int))
+        other = fl.Table(np.array([[0.5, 9.0]], np.float32), rest[:1], np.zeros(1, int))
+        banks, V, bins = wb.placed([t], other, wb.FLAG)
+        assert bins is None and np.array_equal(banks[0].cont.numpy(), X)
+        assert banks[0].rest.numpy().tolist() == [[1, 1, 0], [1, 1, 1], [1, 0, 1], [1, 1, 0]]
+        assert V.rest.numpy().tolist() == [[1, 1, 0]]                           # the value comes from the training rows
+
     def test_runs_are_stored_under_what_they_are(self):
         jobs = wb.jobs()
         trained = [j for j in jobs if j[2] != 'ridge']

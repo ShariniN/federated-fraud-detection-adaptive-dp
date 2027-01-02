@@ -57,12 +57,33 @@ the inputs already suit a linear model. That explanation has not been tested. So
 file, the pooled-tree row is not a true ceiling, because its settings came from BAF; the
 "share of the gap" line there has no meaning for that reason.
 
+### On IEEE-CIS, simple flags gave the same gain
+
+An exploratory check on IEEE-CIS used only its training and validation rows (53,149 scored transactions,
+1,845 frauds, 5 seeds, ε ≤ 3 per run). It gives estimates, not a verdict:
+
+| Model | AP | FedBin minus this model | 97.5% interval |
+|---|---|---|---|
+| FedBin | 0.4346 | | |
+| Same model, unbinned inputs | 0.4007 | +0.0339 | +0.0208 to +0.0470 |
+| Same model, unbinned, plus a flag for each input's most common value | 0.4352 | −0.0006 | −0.0127 to +0.0100 |
+| Neural network, BAF benchmark setting | 0.4371 | −0.0025 | −0.0221 to +0.0157 |
+| Neural network, this project's IEEE-CIS setting | 0.4357 | −0.0011 | −0.0172 to +0.0128 |
+
+Many of these inputs have one very common value, often a filled-in blank. The flags matched the whole gain,
+so it cannot be put down to binning. [Results](results/final/protocol_real_data/ieee/RESULTS.md).
+
+### When is binning worth it?
+
+These results point in different directions, so a study of when bins help and when they hurt was planned and
+published before its first run: [the plan](results/final/protocol_when_bins/PROTOCOL.md). It has no results yet.
+
 ### What this does not show
 
-- **That binning helps in general.** The gain was measured on synthetic data from one generator, and the
-  one real dataset tested so far shows a loss.
-- **Anything about FedBin on IEEE-CIS yet.** An exploratory check on that data's training and validation
-  rows is running. Its test rows had already been used by the earlier studies below.
+- **That binning helps in general.** The gain was measured on synthetic data from one generator. On real
+  data it was a loss once, and once a gain that simpler flags matched.
+- **Anything about the IEEE-CIS test rows.** They had already been used by the earlier studies below, so
+  FedBin was never run on them.
 - **Non-private trees trained on all banks' pooled data still score higher:** 0.1790 on Base,
   0.1622 on Variant I and 0.1909 on Variant II.
 - **The parts are not new.** Uniform bins in private federated models
@@ -83,6 +104,8 @@ file, the pooled-tree row is not a true ceiling, because its settings came from 
 | FedBin against the benchmark | BAF Base | positive, +0.0462 AP | `protocol_baf_binned` |
 | Replication with frozen settings | BAF Variants I and II | held on both | `protocol_baf_replication` |
 | Test on real data with frozen settings | European Credit Card | negative, −0.1881 AP against the unbinned model | `protocol_real_data` |
+| The same settings, exploratory | IEEE-CIS validation rows | +0.0339 AP against the unbinned model, matched by simple flags | `protocol_real_data` |
+| When is binning worth it? | BAF Base and made-up data | planned, no results yet | `protocol_when_bins` |
 | Combining a bank's own model with the shared one | BAF Base | no gain | `protocol_baf` |
 | Uncertainty-aware clipping and weighting | IEEE-CIS | no reliable gain over DP-FedAvg | `protocol_delta1e-7` |
 | Tuned adaptive clipping, 10 new seeds | IEEE-CIS | no significant effect, with an explanation | `protocol_pivot` |

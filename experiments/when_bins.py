@@ -50,6 +50,8 @@ NOISE_CELLS, NOISE_SEEDS, NOISE_REPS = ('R4', 'SH76', 'SL76'), 3, 10
 
 BASE = dict(data='baf', labels='real', rows=44000, frauds=1300, banks=5, batch=1024, eps=3.0, clip=1.0, mode='private')
 W32, W8, Q32 = ('width', 32), ('width', 8), ('frequency', 32)                   # encodings; None is no bins
+FLAG = ('flag', 1)                                                              # no bins: one flag per input for its most common value
+FLAG_CELLS = ('R1', 'R3', 'R4')
 
 
 # --------------------------------------------------------------------------- cells
@@ -68,7 +70,7 @@ def cells():
     for s in c.values():
         s['rows'], s['frauds'] = s['rows'] // SCALE, max(4, s['frauds'] // SCALE)
         s['batch'] = s['batch'] // (4 if TEST else 1)
-    out = {k: (s, (W32, W8, Q32) if k in NOISE_CELLS else (W32,)) for k, s in c.items()}
+    out = {k: (s, ((W32, W8, Q32) if k in NOISE_CELLS else (W32,)) + ((FLAG,) if k in FLAG_CELLS else ())) for k, s in c.items()}
     for k in NOISE_CELLS:
         out[k + '_clip'] = (dict(c[k], mode='clip'), (W32,))
     return out
@@ -244,6 +246,13 @@ def placed(banks, V, enc):
     if kind == 'width':
         return banks, V, bins
     C = torch.cat([b.cont for b in banks]).numpy()
+    if kind == 'flag':                                                          # the values come from the pooled training rows: a control, not private
+        modes = []
+        for j in range(C.shape[1]):
+            v, c = np.unique(C[:, j], return_counts=True)
+            modes.append(v[c.argmax()])
+        put = lambda t: fl.Table(t.cont, torch.cat([t.rest, (t.cont == torch.as_tensor(np.array(modes, np.float32))).float()], 1), t.y)
+        return [put(b) for b in banks], put(V), None
     edges = [np.unique(np.quantile(C[:, j], np.arange(1, bins) / bins)) for j in range(C.shape[1])]
     width = (fl.HI - fl.LO) / bins
     move = lambda t: fl.Table(np.stack([fl.LO + (np.searchsorted(e, t.cont[:, j].numpy(), side='right') + 0.5) * width for j, e in enumerate(edges)], 1), t.rest, t.y)
@@ -347,7 +356,8 @@ def work(todo, workers, label):
                 j = next(it, None)
                 if j is None:
                     break
-                mb.wait_for_mains()
+                if not TEST:
+                    mb.wait_for_mains()
                 live.add(ex.submit(one, j))
             if not live:
                 break
@@ -476,9 +486,9 @@ def report(_):
     from src.dp.accountant import epsilon_after_steps
     R, pred = {}, json.load(open(os.path.join(OUT, 'PREDICTIONS.json')))
     for name, (s, encs) in cells().items():
-        b = tuned(s, None, rates_of(name))
+        b, kept = tuned(s, None, rates_of(name)), {}
         for e in encs:
-            a = tuned(s, e, rates_of(name))
+            a = kept[e] = tuned(s, e, rates_of(name))
             r = R[name, label(e)] = {'settings': s, 'tuned': compare(a[:2], b[:2]), 'rates': {'with_bins': a[2], 'without': b[2]},
                                      'frozen_rate': compare(fixed(s, e, FROZEN, range(SEEDS)), fixed(s, None, FROZEN, range(SEEDS)))}
             x = load(s, None, FROZEN, 0, 0)
@@ -486,6 +496,8 @@ def report(_):
             if s['mode'] == 'private':
                 r['no_privacy'] = compare(fixed(s, e, 'ridge', range(SEEDS)), fixed(s, None, 'ridge', range(SEEDS)))
                 r['predicted_log_ratio'] = pred[name]['predicted_log_ratio'][label(e)]
+        if FLAG in encs:
+            R[name, 'width-32']['against_flags'] = compare(kept[W32][:2], kept[FLAG][:2])
     edge = sorted({k for (k, e), r in R.items() for c in r['rates'].values() if c.get(0.1, 0) > SEEDS} - {k for k in cells() if len(rates_of(k)) > len(RATES)})
     if edge:                                                                    # 2 x SEEDS picks for each model
         have = [k for k in cells() if len(rates_of(k)) > len(RATES)]
@@ -513,7 +525,9 @@ def report(_):
                  + f" | {r['rates']['with_bins']} / {r['rates']['without']} |")
     text = (f'# When is binning worth it? Stage 1\n\nPlan: `PROTOCOL.md`. Exploratory. {SEEDS} seeds. Largest ε of the private runs, recomputed: {max(eps):.4f}.\n\n'
             f"**Main reading: {main['reading']}.** R3: {main['R3']}. R4: {main['R4']}. Difference in log ratio, R3 minus R4: "
-            + '{:+.2f} ({:+.2f} to {:+.2f})'.format(*main['difference in log ratio, R3 minus R4']) + '.\n\n' + '\n'.join(L) + '\n')
+            + '{:+.2f} ({:+.2f} to {:+.2f})'.format(*main['difference in log ratio, R3 minus R4']) + '.\n\n' + '\n'.join(L) + '\n\n'
+            + '32 equal-width bins against flags for the most common values: '
+            + '; '.join('{} gain {:+.4f} ({:+.4f} to {:+.4f})'.format(k, g['gain'], *g['gain_interval']) for (k, e), r in R.items() if (g := r.get('against_flags'))) + '.\n')
     with open(os.path.join(OUT, 'STAGE1.md'), 'w', encoding='utf-8') as f:
         f.write(text)
     sys.stdout.buffer.write(text.encode('utf-8'))
